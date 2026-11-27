@@ -11,3 +11,7 @@ starship
 xdg-desktop-portal-hyprland
 xdg-desktop-portal
 xdg-desktop-portal-gtk
+matugen
+inotify-tools
+vscodium-bin
+vscodium-bin-marketplace

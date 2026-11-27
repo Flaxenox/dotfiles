@@ -1,0 +1,34 @@
+{
+    "workbench.iconTheme": "material-icon-theme",
+    "vscode_custom_css.imports": [],
+    "workbench.productIconTheme": "material-product-icons",
+    "workbench.editorAssociations": {
+        "{git,gitlens,chat-editing-snapshot-text-model,copilot,git-graph,git-graph-3}:/**/*.qrc": "default",
+        "*.qrc": "qt-core.qrcEditor"
+    },
+    "qt-core.showWelcomePageOnActivation": false,
+    "animations.Install-Method": "Custom UI Style",
+    "workbench.startupEditor": "none",
+    "editor.smoothScrolling": true,
+    "editor.cursorSmoothCaretAnimation": "on",
+    "workbench.list.smoothScrolling": true,
+    "terminal.integrated.smoothScrolling": true,
+    "editor.cursorBlinking": "expand",
+    "editor.cursorStyle": "block",
+    "editor.fontFamily": "'Comic Mono'",
+    "window.menuStyle": "custom",
+    "window.menuBarVisibility": "compact",
+    "window.customTitleBarVisibility": "never",
+    "window.titleBarStyle": "native",
+    "workbench.colorTheme": "Matugen",
+    "qt-qml.qmlls.customExePath": "/usr/lib/qt6/bin/qmlls",
+    "qt-qml.qmlls.additionalImportPaths": ["/usr/lib/qt6/qml"],
+    "Lua.workspace.library": [
+        "/usr/share/hypr/stubs"
+    ],
+    "custom-ui-style.external.imports": [
+        "file:///home/flaxenox/.vscode-oss/extensions/brandonkirbyson.vscode-animations-2.0.9/dist/updateHandler.js"
+    ],
+    "qt-qml.doNotAskForQmllsDownload": true,
+    "files.autoSave": "afterDelay"
+}
