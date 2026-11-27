@@ -6,3 +6,5 @@ awww
 ttf-comic-mono-git
 ttf-nerd-fonts-symbols-mono
 quickshell
+fastfetch
+starship
