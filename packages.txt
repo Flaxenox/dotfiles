@@ -15,3 +15,7 @@ matugen
 inotify-tools
 vscodium-bin
 vscodium-bin-marketplace
+ttf-material-symbols-variable
+ttf-rubik-vf
+ttf-gabarito-git
+
