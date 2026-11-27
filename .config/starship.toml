@@ -1,0 +1,30 @@
+
+add_newline = true
+
+format = '''
+[╭─](#6c7086) [\[󰣇 Arch\]](bold #1793d1) $directory$git_branch$git_status
+[╰─](#6c7086)$character'''
+
+    [directory]
+style = "bold cyan"
+truncation_length = 3
+format = '[\(󰉋 $path\)]($style) '
+
+    [git_branch]
+symbol = " "
+style = "bold purple"
+format = '[$symbol$branch]($style) '
+
+    [git_status]
+style = "bold yellow"
+format = '([$all_status$ahead_behind]($style))'
+modified = " "
+untracked = " "
+staged = " "
+deleted = " "
+ahead = "⇡ "
+behind = "⇣ "
+
+    [character]
+success_symbol = "[❯](bold green) "
+error_symbol = "[❯](bold red) "

@@ -29,6 +29,6 @@ end
 make_transparent()
 
 -- Re-run whenever you switch themes
-vim.api.nvim_create_autocmd("ColorScheme", {
+vim.api.nvim_create_autocmd({ "ColorScheme", "VimEnter" }, {
   callback = make_transparent,
 })
