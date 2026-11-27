@@ -1,0 +1,8 @@
+git
+github-cli
+paru
+nvim 
+awww
+ttf-comic-mono-git
+ttf-nerd-fonts-symbols-mono
+quickshell
