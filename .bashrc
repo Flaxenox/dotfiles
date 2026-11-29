@@ -36,3 +36,6 @@ alias ls='eza -lh --icons --color=auto --group-directories-first'
 eval "$(zoxide init bash)"
 
 eval "$(starship init bash)"
+
+# opencode
+export PATH=/home/flaxenox/.opencode/bin:$PATH

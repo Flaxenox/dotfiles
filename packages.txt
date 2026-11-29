@@ -1,7 +1,9 @@
 # Install paru First and then use paru to install all the packages from official repo and aur accordingly 
 git
 github-cli
-nvim 
+neovim 
+brightnessctl
+playerctl
 awww
 ttf-comic-mono-git
 ttf-nerd-fonts-symbols-mono
@@ -12,10 +14,15 @@ xdg-desktop-portal-hyprland
 xdg-desktop-portal
 xdg-desktop-portal-gtk
 matugen
-inotify-tools
 vscodium-bin
 vscodium-bin-marketplace
-ttf-material-symbols-variable
 ttf-rubik-vf
+ttf-material-symbols-variable
 ttf-gabarito-git
-
+openssh
+flatpak
+qt6-languageserver
+lua-language-server
+upower
+gpu-screen-recorder
+greetd
