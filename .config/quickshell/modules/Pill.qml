@@ -16,6 +16,15 @@ PanelWindow {
   signal openControl()
   signal openCalendar()
   readonly property alias hovered: hover.hovered
+  // Force the pill to stay expanded while the overlay is covering it (so the
+  // panel can hand back to the hovered pill without shrinking first).
+  property bool hoverOverride: false
+  readonly property bool expanded: hover.hovered || pillPanel.hoverOverride
+  // Live geometry of the pill card, used by IslandOverlay to morph from/into
+  // exactly what is currently on screen (including mid-animation sizes).
+  readonly property real cardWidth: pill.width
+  readonly property real cardHeight: pill.height
+  readonly property real cardRadius: pill.radius
   anchors { top: true }
   mask: Region { item: hoverHit }
   margins { top: -4 }
@@ -29,8 +38,8 @@ PanelWindow {
     anchors.top: parent.top
     anchors.topMargin: 12
     anchors.horizontalCenter: parent.horizontalCenter
-    width: hover.hovered ? 500 : pill.idleWidth
-    height: hover.hovered ? 100 : 40
+    width: pill.width
+    height: pill.height
   }
 
   CardShadow {
@@ -65,7 +74,7 @@ PanelWindow {
 
     states: State {
       name: "hovered"
-      when: hover.hovered
+      when: pillPanel.expanded
       PropertyChanges {
         pill.width: 500
         pill.height: 100
@@ -342,8 +351,8 @@ PanelWindow {
         scale: 1.0
         transform: Translate {
           id: clockShift
-          x: (!hover.hovered && pill.activeIndicatorsWidth > 0) ? -(pill.activeIndicatorsWidth / 2) : 0
-          y: (!hover.hovered && (UPower.onBattery || batteryWrap.opacity > 0.05)) ? -2.5 : 0
+          x: (!pillPanel.expanded && pill.activeIndicatorsWidth > 0) ? -(pill.activeIndicatorsWidth / 2) : 0
+          y: (!pillPanel.expanded && (UPower.onBattery || batteryWrap.opacity > 0.05)) ? -2.5 : 0
           Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
           Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.InOutCubic } }
         }
@@ -352,10 +361,10 @@ PanelWindow {
       }
       Row {
         id: statusIndicatorsRow
-        x: clockText.x + clockShift.x + clockText.width * clockText.scale + (hover.hovered ? 10 : 6)
+        x: clockText.x + clockShift.x + clockText.width * clockText.scale + (pillPanel.expanded ? 10 : 6)
         y: clockText.y + clockShift.y + (clockText.height * clockText.scale - height) / 2
         height: 20
-        spacing: hover.hovered ? 7 : 5
+        spacing: pillPanel.expanded ? 7 : 5
         opacity: pillPanel.wallpaperOpen ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 160; easing.type: Easing.OutCubic } }
 

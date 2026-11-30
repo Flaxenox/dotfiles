@@ -1,0 +1,8 @@
+fix the logout button in the power menu seamless like the login when it boots
+the screenshot utility is broken only works hald the time and doesnt save my screenshot only works with keybinds rn and doesnt even copy to my clipboard
+upgrade the installer
+make a resource monitor horizontal and bound to wind ctrl r 
+and a todo list integrated into the pill bind with win ctrl l
+make it so that the dotfiles install cursor theme themselves 
+
+

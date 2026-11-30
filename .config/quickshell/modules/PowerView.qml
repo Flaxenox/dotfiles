@@ -93,10 +93,10 @@ Item {
         id: poweroffProc
         command: ["systemctl", "poweroff"]
     }
-
+//todo make this logout seamless like the login greetd
     Process {
         id: logoutProc
-        command: ["/bin/sh", "-c", "command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"]
+        command: [""]
     }
 
     Item {

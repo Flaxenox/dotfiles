@@ -18,6 +18,15 @@ PanelWindow {
   property string lastMode: "closed"
   property bool pillHovered: false
   property real pillIdleWidth: 90
+  // Live geometry of the pill card (bound from Pill.qml) so the panel morphs
+  // from/into exactly the pill state currently on screen.
+  property real pillWidth: 90
+  property real pillHeight: 40
+  property real pillRadius: 30
+  // Pointer tracking over the pill area while the overlay is covering it.
+  property bool pillZoneHovered: false
+  property bool pillCloseHover: false
+  readonly property bool pillHoverOverride: panel.open ? panel.pillZoneHovered : panel.pillCloseHover
   property bool dndEnabled: false
   property bool caffeineEnabled: false
   property var appIconMap: ({})
@@ -364,6 +373,18 @@ PanelWindow {
   color: "transparent"
 
   onModeChanged: {
+    // Keep the hidden pill expanded across the close animation when the cursor
+    // is still over its hover area, so the panel collapses back into the big
+    // hovered pill instead of shrinking to idle first.
+    if (panel.mode === "closed") {
+      panel.pillCloseHover = panel.pillZoneHovered
+      if (panel.pillCloseHover)
+        pillCloseHoverTimer.restart()
+    } else {
+      pillCloseHoverTimer.stop()
+      panel.pillCloseHover = false
+    }
+
     if (panel.lastMode === "polkit" && panel.mode !== "polkit"
     && polkitAgent.flow && !polkitAgent.flow.isCompleted) {
       polkitAgent.flow.cancelAuthenticationRequest()
@@ -599,6 +620,13 @@ PanelWindow {
       if (panel.mode !== "control")
       controlView.reset()
     }
+  }
+
+  Timer {
+    id: pillCloseHoverTimer
+    interval: 420
+    repeat: false
+    onTriggered: panel.pillCloseHover = false
   }
 
   mask: Region {
@@ -1007,9 +1035,9 @@ PanelWindow {
     anchors.topMargin: 12
     anchors.horizontalCenter: parent.horizontalCenter
 
-    width: panel.pillHovered ? 500 : panel.pillIdleWidth
-    height: panel.authOpen ? 40 : (panel.pillHovered ? 100 : 40)
-    radius: panel.pillHovered ? 24 : 30
+    width: panel.pillWidth
+    height: panel.authOpen ? 40 : panel.pillHeight
+    radius: panel.pillRadius
     opacity: 0
     clip: true
     color: "#1e2019"
