@@ -14,6 +14,10 @@ post_hook = "pkill -USR1 kitty || true"
 input_path = "~/.config/matugen/templates/Colors.qml"
 output_path = "~/.config/quickshell/Colors.qml"
 
+    [templates.kura]
+input_path = "~/.config/matugen/templates/kura.toml"
+output_path = "~/.config/kura/colors.toml"
+
 [templates.gtk3]
 input_path = "~/.config/matugen/templates/gtk-colors.css"
 output_path = "~/.config/gtk-3.0/gtk.css"
