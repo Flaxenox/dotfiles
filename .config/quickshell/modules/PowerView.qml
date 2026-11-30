@@ -96,7 +96,7 @@ Item {
 
     Process {
         id: logoutProc
-        command: ["/bin/sh", "-c", "command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch exit"]
+        command: ["/bin/sh", "-c", "command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"]
     }
 
     Item {

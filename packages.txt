@@ -2,6 +2,9 @@
 hyprland
 kitty
 git
+zoxide
+eza
+wl-clipboard
 github-cli
 neovim 
 brightnessctl

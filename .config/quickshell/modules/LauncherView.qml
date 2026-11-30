@@ -110,6 +110,11 @@ Item {
         if (!entry)
             return
         view.appLaunched(entry.name || "App", view.resolveEntryIcon(entry), entry.id || "")
+        // Desktop entries without a Path= key inherit Quickshell's own cwd.
+        // Default those to $HOME so apps (e.g. kitty) don't open in an
+        // arbitrary directory such as /usr/share/applications.
+        if (!entry.workingDirectory)
+            entry.workingDirectory = Quickshell.env("HOME") || ""
         entry.execute()
     }
 
