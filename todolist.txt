@@ -4,5 +4,8 @@ upgrade the installer
 make a resource monitor horizontal and bound to wind ctrl r 
 and a todo list integrated into the pill bind with win ctrl l
 make it so that the dotfiles install cursor theme themselves 
+make it so that the quickshell reloads everytime when a new app is added 
+make omafiles integrate properly with themes and stuff and opacity
+add a setting menu which adds stuff like making apps default 
 
 
