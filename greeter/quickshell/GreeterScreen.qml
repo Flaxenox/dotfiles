@@ -65,16 +65,21 @@ PanelWindow {
     }
 
     Component.onCompleted: {
-        enterAnim.restart()
+        greeterPanel.entered = true
+        if (greeterPanel.onBattery) {
+            batteryWrap.opacity = 1.0
+            batteryWrap.scale = 1.0
+            batteryWrap.leftFrac = 0.0
+            batteryWrap.rightFrac = 1.0
+        }
+        greeterPanel.refreshGlassTextures()
         Qt.callLater(() => passwordInput.forceActiveFocus())
     }
 
     function refreshGlassTextures(): void {
         if (!greeterPanel.hasWallpaper)
             return
-        wallHiddenTex.scheduleUpdate()
         Qt.callLater(() => {
-            bgBlurDisplay.scheduleUpdate()
             glassBlurTex.scheduleUpdate()
             Qt.callLater(() => glassBgCrop.scheduleUpdate())
         })
@@ -120,10 +125,9 @@ PanelWindow {
         if (greeterPanel.launching)
             return
         greeterPanel.launching = true
-        enterAnim.stop()
         batteryInAnim.stop()
         batteryOutAnim.stop()
-        launchAnim.restart()
+        unlockAnim.restart()
     }
 
     function finishLaunch(): void {
@@ -187,36 +191,17 @@ PanelWindow {
         }
     }
 
-    ShaderEffectSource {
-        id: wallHiddenTex
-        anchors.fill: parent
-        sourceItem: wallpaperImg
-        hideSource: true
-        live: false
-        visible: false
-    }
-
-    Item {
-        id: rawBgBlur
-        anchors.fill: parent
-        MultiEffect {
-            anchors.fill: parent
-            source: wallHiddenTex
-            visible: greeterPanel.hasWallpaper
-            blurEnabled: true
-            blur: 0.72
-            blurMax: 48
-            autoPaddingEnabled: false
-        }
-    }
-
-    ShaderEffectSource {
+    // Blurred wallpaper directly over wallpaperImg
+    MultiEffect {
         id: bgBlurDisplay
         anchors.fill: parent
-        sourceItem: rawBgBlur
-        hideSource: true
-        live: false
-        visible: greeterPanel.hasWallpaper
+        source: wallpaperImg
+        visible: greeterPanel.hasWallpaper && opacity > 0
+        opacity: 1.0
+        blurEnabled: true
+        blur: 0.72
+        blurMax: 48
+        autoPaddingEnabled: false
     }
 
     Item {
@@ -224,7 +209,7 @@ PanelWindow {
         anchors.fill: parent
         MultiEffect {
             anchors.fill: parent
-            source: wallHiddenTex
+            source: wallpaperImg
             visible: greeterPanel.hasWallpaper
             blurEnabled: true
             blur: 1.0
@@ -240,35 +225,6 @@ PanelWindow {
         hideSource: true
         live: false
         visible: false
-    }
-
-    ParallelAnimation {
-        id: enterAnim
-        NumberAnimation { target: clockMover; property: "y"; from: clockMover.restY + 18; to: clockMover.restY; duration: 380; easing.type: Easing.OutCubic }
-        NumberAnimation { target: bigClock; property: "scale"; from: 0.92; to: 1.0; duration: 380; easing.type: Easing.InOutBack; easing.overshoot: 1.05 }
-        NumberAnimation { target: bigClock; property: "opacity"; from: 0.0; to: greeterPanel.hasWallpaper ? 0.28 : 0.48; duration: 340; easing.type: Easing.InOutCubic }
-        SequentialAnimation {
-            PauseAnimation { duration: 100 }
-            ScriptAction { script: if (greeterPanel.hasWallpaper) glassBgCrop.scheduleUpdate() }
-            NumberAnimation { target: glassClockLayer; property: "opacity"; from: 0.0; to: 1.0; duration: 240; easing.type: Easing.InOutCubic }
-        }
-        SequentialAnimation {
-            PauseAnimation { duration: 220 }
-            ScriptAction {
-                script: {
-                    if (greeterPanel.onBattery && !greeterPanel.launching)
-                        batteryInAnim.restart()
-                }
-            }
-        }
-        SequentialAnimation {
-            PauseAnimation { duration: 80 }
-            ParallelAnimation {
-                NumberAnimation { target: lockIcon; property: "opacity"; from: 0.0; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
-                NumberAnimation { target: lockIcon; property: "scale"; from: 0.75; to: 1.0; duration: 220; easing.type: Easing.InOutCubic }
-            }
-            ScriptAction { script: greeterPanel.entered = true }
-        }
     }
 
     ParallelAnimation {
@@ -291,13 +247,24 @@ PanelWindow {
     }
 
     SequentialAnimation {
-        id: launchAnim
+        id: unlockAnim
         PauseAnimation { duration: 20 }
         ParallelAnimation {
-            NumberAnimation { target: launchCover; property: "opacity"; to: 1.0; duration: 260; easing.type: Easing.InOutCubic }
+            NumberAnimation { target: bgBlurDisplay; property: "opacity"; to: 0.0; duration: 280; easing.type: Easing.InOutCubic }
+            NumberAnimation { target: dimBackdrop; property: "opacity"; to: 0.0; duration: 280; easing.type: Easing.InOutCubic }
             NumberAnimation { target: glassClockLayer; property: "opacity"; to: 0.0; duration: 160; easing.type: Easing.OutCubic }
             NumberAnimation { target: batteryWrap; property: "opacity"; to: 0.0; duration: 160; easing.type: Easing.OutCubic }
-            NumberAnimation { target: pill; property: "opacity"; to: 0.0; duration: 220; easing.type: Easing.InOutCubic }
+            NumberAnimation { target: batteryWrap; property: "scale"; to: 0.88; duration: 180; easing.type: Easing.OutCubic }
+            SequentialAnimation {
+                NumberAnimation { target: clockMover; property: "y"; to: clockMover.restY + 14; duration: 60; easing.type: Easing.OutCubic }
+                NumberAnimation { target: clockMover; property: "y"; to: clockMover.pillY; duration: 260; easing.type: Easing.InOutCubic }
+            }
+            SequentialAnimation {
+                NumberAnimation { target: bigClock; property: "scale"; to: 1.05; duration: 60; easing.type: Easing.OutCubic }
+                NumberAnimation { target: bigClock; property: "scale"; to: clockMover.pillStartScale; duration: 260; easing.type: Easing.InOutCubic }
+            }
+            NumberAnimation { target: bigClock; property: "opacity"; to: 1.0; duration: 260; easing.type: Easing.InOutCubic }
+            ColorAnimation { target: bigClock; property: "color"; to: Colors.secondary; duration: 280; easing.type: Easing.InOutCubic }
         }
         ScriptAction { script: greeterPanel.finishLaunch() }
     }
@@ -316,11 +283,7 @@ PanelWindow {
         id: dimBackdrop
         anchors.fill: parent
         color: Colors.background
-        opacity: greeterPanel.hasWallpaper ? 0.36 : 1.0
-
-        Behavior on opacity {
-            NumberAnimation { duration: 280; easing.type: Easing.InOutCubic }
-        }
+        opacity: greeterPanel.hasWallpaper ? 0.34 : 1.0
 
         MouseArea {
             anchors.fill: parent
@@ -331,16 +294,18 @@ PanelWindow {
     // Giant frosted glass clock matching LockScreen.qml
     Item {
         id: clockMover
-        z: 2
+        z: 4
         width: bigClock.width
         height: bigClock.height
         x: (greeterPanel.width - width) / 2
         y: restY
 
         readonly property real restY: (greeterPanel.height - height) / 2
+        readonly property real pillY: (pill.y + pill.height / 2) - height / 2
+        readonly property real pillStartScale: bigClock.fontSize > 0 ? (18 / bigClock.fontSize) : 0.05
 
         onXChanged: if (greeterPanel.hasWallpaper) Qt.callLater(() => glassBgCrop.scheduleUpdate())
-        onYChanged: if (greeterPanel.hasWallpaper && !enterAnim.running && !launchAnim.running) Qt.callLater(() => glassBgCrop.scheduleUpdate())
+        onYChanged: if (greeterPanel.hasWallpaper && !unlockAnim.running) Qt.callLater(() => glassBgCrop.scheduleUpdate())
         onWidthChanged: if (greeterPanel.hasWallpaper) Qt.callLater(() => glassBgCrop.scheduleUpdate())
         onHeightChanged: if (greeterPanel.hasWallpaper) Qt.callLater(() => glassBgCrop.scheduleUpdate())
 
@@ -376,7 +341,7 @@ PanelWindow {
             id: glassClockLayer
             anchors.fill: parent
             visible: greeterPanel.hasWallpaper
-            opacity: 0
+            opacity: 1.0
             scale: bigClock.scale
             transformOrigin: Item.Center
 
@@ -459,7 +424,7 @@ PanelWindow {
         Rectangle {
             id: pill
             anchors.top: parent.top
-            anchors.topMargin: 12
+            anchors.topMargin: 8
             anchors.horizontalCenter: parent.horizontalCenter
             width: greeterPanel.launching ? 90 : island.promptWidth
             height: 40
@@ -589,15 +554,5 @@ PanelWindow {
                 Keys.onEnterPressed: greeterPanel.submitPassword()
             }
         }
-    }
-
-    // Smooth dark fade to compositor transition
-    Rectangle {
-        id: launchCover
-        z: 10
-        anchors.fill: parent
-        color: Colors.background
-        opacity: 0
-        visible: opacity > 0
     }
 }

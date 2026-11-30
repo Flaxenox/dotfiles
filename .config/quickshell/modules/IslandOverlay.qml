@@ -13,15 +13,19 @@ import ".."
 PanelWindow {
     id: panel
 
-    // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "polkit" | "notification" | "mediaToast" | "osd"
+    // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
     property string mode: "closed"
     property string lastMode: "closed"
     property bool pillHovered: false
+    property real pillIdleWidth: 90
     property bool dndEnabled: false
+    property bool caffeineEnabled: false
+    property var appIconMap: ({})
     signal requestLock()
     readonly property bool open: panel.mode !== "closed"
-    readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "polkit"
-    readonly property bool nonBlockingOpen: panel.mode === "notification" || panel.mode === "mediaToast" || panel.mode === "osd"
+    readonly property bool authOpen: panel.mode === "polkit" || panel.mode === "askpass" || panel.mode === "wifipass"
+    readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.authOpen
+    readonly property bool nonBlockingOpen: panel.mode === "notification" || panel.mode === "mediaToast" || panel.mode === "launchToast" || panel.mode === "osd"
 
     property var currentNotif: null
     property var notifQueue: []
@@ -56,7 +60,7 @@ PanelWindow {
     property bool mprisInitialized: false
 
     function showMediaToastFor(player, glyph: string, durationMs: int): void {
-        if (!player)
+        if (!panel.visible || !player)
             return
         if (panel.modalOpen || panel.mode === "notification")
             return
@@ -133,8 +137,26 @@ PanelWindow {
         objects: [ Pipewire.defaultAudioSink, Pipewire.defaultAudioSource ]
     }
 
+    Process {
+        id: iconMapProc
+        command: [
+            "/bin/sh", "-c",
+            "s=\"$HOME/.config/quickshell/scripts/resolve-icons.py\"; [ -f \"$s\" ] || s=\"$HOME/dotfiles/.config/quickshell/scripts/resolve-icons.py\"; python3 \"$s\""
+        ]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const parsed = JSON.parse(text)
+                    if (parsed && typeof parsed === "object")
+                        panel.appIconMap = parsed
+                } catch (e) {}
+            }
+        }
+    }
+
     Component.onCompleted: {
         panel.lastAnnouncedTrackKey = panel.liveTrackKey
+        iconMapProc.running = true
         mprisInitTimer.start()
         audioInitTimer.start()
     }
@@ -243,7 +265,7 @@ PanelWindow {
     }
 
     function showOsd(kind: string, val: real, isMuted: bool): void {
-        if (panel.modalOpen || panel.mode === "notification")
+        if (!panel.visible || panel.modalOpen || panel.mode === "notification")
             return
         const clamped = Math.max(0.0, Math.min(1.0, val))
         if (panel.mode !== "osd") {
@@ -312,6 +334,16 @@ PanelWindow {
         }
     }
 
+    Timer {
+        id: launchToastTimer
+        interval: 2200
+        repeat: false
+        onTriggered: {
+            if (panel.mode === "launchToast")
+                panel.mode = "closed"
+        }
+    }
+
     anchors {
         top: true
         bottom: true
@@ -322,8 +354,8 @@ PanelWindow {
         top: -4
     }
     exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: panel.mode === "polkit" ? WlrLayer.Overlay : WlrLayer.Top
-    WlrLayershell.keyboardFocus: panel.mode === "polkit"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: panel.authOpen
         ? WlrKeyboardFocus.Exclusive
         : ((panel.modalOpen || (panel.mode === "notification" && notifView.replyFocused))
            ? WlrKeyboardFocus.OnDemand
@@ -335,12 +367,17 @@ PanelWindow {
         if (panel.lastMode === "polkit" && panel.mode !== "polkit"
                 && polkitAgent.flow && !polkitAgent.flow.isCompleted) {
             polkitAgent.flow.cancelAuthenticationRequest()
+        } else if (panel.lastMode === "askpass" && panel.mode !== "askpass") {
+            polkitView.cancelAskpass()
+        } else if (panel.lastMode === "wifipass" && panel.mode !== "wifipass") {
+            polkitView.cancelWifi()
         }
         panel.lastMode = panel.mode
 
         if (panel.mode === "wallpaper") {
             notifExpireTimer.stop()
             mediaToastTimer.stop()
+            launchToastTimer.stop()
             osdTimer.stop()
             resetTimer.stop()
             wallView.schedulePreview()
@@ -348,11 +385,13 @@ PanelWindow {
         } else if (panel.mode === "theme") {
             notifExpireTimer.stop()
             mediaToastTimer.stop()
+            launchToastTimer.stop()
             osdTimer.stop()
             wallView.cancelPreview()
             resetTimer.stop()
             Qt.callLater(() => themeView.focusList())
         } else if (panel.mode === "launcher") {
+            launchToastTimer.stop()
             wallView.cancelPreview()
             resetTimer.stop()
             launcherView.resetIndex()
@@ -360,44 +399,84 @@ PanelWindow {
         } else if (panel.mode === "control") {
             notifExpireTimer.stop()
             mediaToastTimer.stop()
+            launchToastTimer.stop()
             osdTimer.stop()
             wallView.cancelPreview()
             resetTimer.stop()
             if (panel.cachedBrightnessPct < 0)
                 panel.refreshBrightnessCache()
             Qt.callLater(() => controlView.focusDefault())
-        } else if (panel.mode === "polkit") {
+        } else if (panel.mode === "power") {
             notifExpireTimer.stop()
             mediaToastTimer.stop()
+            launchToastTimer.stop()
+            osdTimer.stop()
+            wallView.cancelPreview()
+            resetTimer.stop()
+            powerView.resetSelection()
+            Qt.callLater(() => powerView.focusDefault())
+        } else if (panel.mode === "powerprofile") {
+            notifExpireTimer.stop()
+            mediaToastTimer.stop()
+            launchToastTimer.stop()
+            osdTimer.stop()
+            wallView.cancelPreview()
+            resetTimer.stop()
+            powerProfileView.syncToCurrent()
+            Qt.callLater(() => powerProfileView.focusDefault())
+        } else if (panel.mode === "calendar") {
+            notifExpireTimer.stop()
+            mediaToastTimer.stop()
+            launchToastTimer.stop()
+            osdTimer.stop()
+            wallView.cancelPreview()
+            resetTimer.stop()
+            calendarView.resetToToday()
+            Qt.callLater(() => calendarView.focusDefault())
+        } else if (panel.authOpen) {
+            notifExpireTimer.stop()
+            mediaToastTimer.stop()
+            launchToastTimer.stop()
             osdTimer.stop()
             wallView.cancelPreview()
             resetTimer.stop()
             Qt.callLater(() => polkitView.focusInput())
         } else if (panel.mode === "notification") {
             mediaToastTimer.stop()
+            launchToastTimer.stop()
             osdTimer.stop()
             wallView.cancelPreview()
             resetTimer.stop()
             panel.restartExpireTimer()
         } else if (panel.mode === "mediaToast") {
             notifExpireTimer.stop()
+            launchToastTimer.stop()
             osdTimer.stop()
             wallView.cancelPreview()
             resetTimer.stop()
             mediaToastTimer.restart()
+        } else if (panel.mode === "launchToast") {
+            notifExpireTimer.stop()
+            mediaToastTimer.stop()
+            osdTimer.stop()
+            wallView.cancelPreview()
+            resetTimer.restart()
+            launchToastTimer.restart()
         } else if (panel.mode === "osd") {
             notifExpireTimer.stop()
             mediaToastTimer.stop()
+            launchToastTimer.stop()
             wallView.cancelPreview()
             resetTimer.stop()
             osdTimer.restart()
         } else {
             notifExpireTimer.stop()
             mediaToastTimer.stop()
+            launchToastTimer.stop()
             osdTimer.stop()
             wallView.cancelPreview()
             resetTimer.restart()
-            if (panel.notifQueue.length > 0 && !polkitAgent.isActive)
+            if (panel.notifQueue.length > 0 && !polkitAgent.isActive && !panel.authOpen)
                 Qt.callLater(() => panel.showNextNotification())
         }
     }
@@ -408,10 +487,10 @@ PanelWindow {
             return
         if (panel.currentNotif.urgency === NotificationUrgency.Critical)
             return
-        if (cardHover.hovered || notifView.replyFocused)
+        if (notifView.replyFocused)
             return
         const t = panel.currentNotif.expireTimeout
-        notifExpireTimer.interval = (t > 0) ? Math.min(Math.max(t, 2500), 10000) : 5000
+        notifExpireTimer.interval = (t > 0) ? Math.min(Math.max(t, 2500), 10000) : 4500
         notifExpireTimer.restart()
     }
 
@@ -423,7 +502,7 @@ PanelWindow {
             return
         }
         notif.closed.connect(() => panel.handleNotifClosed(notif))
-        if (panel.mode === "closed" || panel.mode === "mediaToast" || panel.mode === "osd") {
+        if (panel.mode === "closed" || panel.mode === "mediaToast" || panel.mode === "launchToast" || panel.mode === "osd") {
             panel.currentNotif = notif
             notifView.clearReply()
             panel.mode = "notification"
@@ -513,10 +592,12 @@ PanelWindow {
 
     Timer {
         id: resetTimer
-        interval: 300
+        interval: 340
         onTriggered: {
             if (panel.mode !== "launcher")
                 launcherView.clearQuery()
+            if (panel.mode !== "control")
+                controlView.reset()
         }
     }
 
@@ -536,6 +617,7 @@ PanelWindow {
         id: polkitAgent
 
         onAuthenticationRequestStarted: {
+            polkitView.cancelAskpass()
             polkitView.reset()
             panel.mode = "polkit"
             Qt.callLater(() => polkitView.focusInput())
@@ -544,6 +626,30 @@ PanelWindow {
         onIsActiveChanged: {
             if (!isActive && panel.mode === "polkit")
                 panel.mode = "closed"
+        }
+    }
+
+    IpcHandler {
+        target: "askpass"
+        function prompt(promptText: string, fifoPath: string, retry: string): void {
+            if (panel.mode === "polkit") {
+                Quickshell.execDetached([
+                    "/bin/sh", "-c",
+                    "printf 'CANCEL\\n' > \"$1\" 2>/dev/null || true",
+                    "qs-askpass-cancel", fifoPath
+                ])
+                return
+            }
+            polkitView.startAskpass(promptText, fifoPath, retry === "1")
+            panel.mode = "askpass"
+            Qt.callLater(() => polkitView.focusInput())
+        }
+        function cancel(fifoPath: string): void {
+            if (panel.mode === "askpass" && polkitView.askpassFifo === fifoPath) {
+                polkitView.askpassFifo = ""
+                polkitView.askpassMode = false
+                panel.mode = "closed"
+            }
         }
     }
 
@@ -580,14 +686,19 @@ PanelWindow {
 
     ShortcutInhibitor {
         window: panel
-        enabled: panel.mode === "polkit"
+        enabled: panel.authOpen
+    }
+
+    IdleInhibitor {
+        window: panel
+        enabled: panel.caffeineEnabled
     }
 
     HyprlandFocusGrab {
         active: panel.modalOpen
         windows: [ panel ]
         onCleared: {
-            if (panel.mode === "polkit")
+            if (panel.authOpen)
                 Qt.callLater(() => polkitView.focusInput())
             else if (panel.modalOpen)
                 panel.mode = "closed"
@@ -597,7 +708,7 @@ PanelWindow {
     IpcHandler {
         target: "wallpaper"
         function toggle(): void {
-            if (panel.mode === "polkit")
+            if (panel.authOpen)
                 return
             panel.mode = (panel.mode === "wallpaper" ? "closed" : "wallpaper")
         }
@@ -610,7 +721,7 @@ PanelWindow {
     IpcHandler {
         target: "theme"
         function toggle(): void {
-            if (panel.mode === "polkit")
+            if (panel.authOpen)
                 return
             panel.mode = (panel.mode === "theme" ? "closed" : "theme")
         }
@@ -623,7 +734,7 @@ PanelWindow {
     IpcHandler {
         target: "launcher"
         function toggle(): void {
-            if (panel.mode === "polkit")
+            if (panel.authOpen)
                 return
             panel.mode = (panel.mode === "launcher" ? "closed" : "launcher")
         }
@@ -636,7 +747,7 @@ PanelWindow {
     IpcHandler {
         target: "control"
         function toggle(): void {
-            if (panel.mode === "polkit")
+            if (panel.authOpen)
                 return
             panel.mode = (panel.mode === "control" ? "closed" : "control")
         }
@@ -646,12 +757,147 @@ PanelWindow {
         }
     }
 
-    // Full-screen backdrop: click outside closes wallpaper/launcher (only Esc cancels polkit)
+    IpcHandler {
+        target: "power"
+        function toggle(): void {
+            if (panel.authOpen)
+                return
+            panel.mode = (panel.mode === "power" ? "closed" : "power")
+        }
+        function open(): void {
+            if (panel.authOpen)
+                return
+            panel.mode = "power"
+        }
+        function close(): void {
+            if (panel.mode === "power")
+                panel.mode = "closed"
+        }
+    }
+
+    function toggleControl(): void {
+        if (panel.authOpen)
+            return
+        panel.mode = (panel.mode === "control" ? "closed" : "control")
+    }
+
+    function toggleCalendar(): void {
+        if (panel.authOpen)
+            return
+        panel.mode = (panel.mode === "calendar" ? "closed" : "calendar")
+    }
+
+    property bool nightLightEnabled: false
+    property bool recordingActive: gsrProc.running
+    property int recordElapsedSec: 0
+    property bool recordDesktopAudio: true
+    property bool recordMicAudio: false
+
+    Timer {
+        id: recordElapsedTimer
+        interval: 1000
+        repeat: true
+        running: panel.recordingActive
+        onTriggered: panel.recordElapsedSec += 1
+    }
+
+    Process {
+        id: nightLightProc
+    }
+
+    Process {
+        id: gsrProc
+        onExited: panel.recordElapsedSec = 0
+    }
+
+    Process {
+        id: gsrStopProc
+    }
+
+    function toggleNightLight(): void {
+        panel.nightLightEnabled = !panel.nightLightEnabled
+        const targetCmd = panel.nightLightEnabled
+            ? "hyprctl hyprsunset temperature 4000"
+            : "hyprctl hyprsunset identity"
+        nightLightProc.command = [
+            "/bin/sh", "-c",
+            "pgrep -x hyprsunset >/dev/null || { hyprsunset >/dev/null 2>&1 & sleep 0.3; }; " + targetCmd
+        ]
+        nightLightProc.running = false
+        nightLightProc.running = true
+    }
+
+    function startRecording(desktopAudio: bool, micAudio: bool): void {
+        panel.recordDesktopAudio = desktopAudio
+        panel.recordMicAudio = micAudio
+        if (gsrProc.running)
+            return
+        panel.recordElapsedSec = 0
+        gsrProc.command = [
+            "/bin/sh", "-c",
+            "\"$HOME/.config/quickshell/scripts/record.sh\" start \"$1\" \"$2\"",
+            "qs-rec-start",
+            desktopAudio ? "1" : "0",
+            micAudio ? "1" : "0"
+        ]
+        gsrProc.running = true
+        panel.mode = "closed"
+    }
+
+    function stopRecording(): void {
+        if (panel.mode === "control")
+            panel.mode = "closed"
+        gsrStopProc.command = [
+            "/bin/sh", "-c",
+            "\"$HOME/.config/quickshell/scripts/record.sh\" stop"
+        ]
+        gsrStopProc.running = false
+        gsrStopProc.running = true
+    }
+
+    IpcHandler {
+        target: "powerprofile"
+        function toggle(): void {
+            if (panel.authOpen)
+                return
+            panel.mode = (panel.mode === "powerprofile" ? "closed" : "powerprofile")
+        }
+        function open(): void {
+            if (panel.authOpen)
+                return
+            panel.mode = "powerprofile"
+        }
+        function close(): void {
+            if (panel.mode === "powerprofile")
+                panel.mode = "closed"
+        }
+        function cycle(): void {
+            powerProfileView.cycleNext()
+        }
+    }
+
+    IpcHandler {
+        target: "calendar"
+        function toggle(): void {
+            panel.toggleCalendar()
+        }
+        function open(): void {
+            if (!panel.authOpen)
+                panel.mode = "calendar"
+        }
+        function close(): void {
+            if (panel.mode === "calendar")
+                panel.mode = "closed"
+        }
+    }
+
+    // Full-screen backdrop: click outside closes wallpaper/launcher (only Esc cancels auth)
     MouseArea {
         id: backdrop
         anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: {
-            if (panel.mode === "polkit")
+            if (panel.authOpen)
                 polkitView.focusInput()
             else
                 panel.mode = "closed"
@@ -661,6 +907,8 @@ PanelWindow {
                 wallView.handleWheel(wheel)
             else if (panel.mode === "theme")
                 themeView.handleWheel(wheel)
+            else if (panel.mode === "calendar")
+                calendarView.handleWheel(wheel)
         }
     }
 
@@ -675,18 +923,17 @@ PanelWindow {
         readonly property real launchW: 420
         property real launchH: launcherView.preferredHeight
         Behavior on launchH {
+            id: launchHBehavior
             NumberAnimation {
-                duration: targetValue < launchH ? 320 : 200
+                duration: launchHBehavior.targetValue < card.launchH ? 320 : 200
                 easing.type: Easing.InOutCubic
             }
         }
-        readonly property real polkitHoverW: 460
-        readonly property real polkitHoverH: 122
         property bool morphing: false
 
         HoverHandler {
             id: cardHover
-            enabled: panel.mode === "polkit" || panel.nonBlockingOpen
+            enabled: panel.nonBlockingOpen
             onHoveredChanged: {
                 if (panel.mode === "notification") {
                     if (hovered)
@@ -698,6 +945,11 @@ PanelWindow {
                         mediaToastTimer.stop()
                     else
                         mediaToastTimer.restart()
+                } else if (panel.mode === "launchToast") {
+                    if (hovered)
+                        launchToastTimer.stop()
+                    else
+                        launchToastTimer.restart()
                 } else if (panel.mode === "osd") {
                     if (hovered)
                         osdTimer.stop()
@@ -711,14 +963,14 @@ PanelWindow {
         anchors.topMargin: 12
         anchors.horizontalCenter: parent.horizontalCenter
 
-        width: panel.pillHovered ? 500 : 90
+        width: panel.pillHovered ? 500 : panel.pillIdleWidth
         height: panel.pillHovered ? 100 : 40
         radius: panel.pillHovered ? 24 : 30
         opacity: 0
         clip: true
         color: "#1e2019"
         border.color: {
-            if (panel.mode === "polkit" && polkitView.authError)
+            if (panel.authOpen && polkitView.authError)
                 return "#f38ba8"
             if (panel.mode === "notification" && panel.currentNotif?.urgency === NotificationUrgency.Critical)
                 return "#f38ba8"
@@ -728,7 +980,7 @@ PanelWindow {
 
         Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on width {
-            enabled: !card.morphing && ((panel.mode === "polkit" && !cardHover.hovered) || panel.nonBlockingOpen)
+            enabled: !card.morphing && (panel.authOpen || panel.nonBlockingOpen)
             NumberAnimation {
                 duration: panel.mode === "osd" ? 280 : (panel.nonBlockingOpen ? 260 : 150)
                 easing.type: panel.mode === "osd" ? Easing.OutBack : (panel.nonBlockingOpen ? Easing.InOutCubic : Easing.OutQuint)
@@ -743,8 +995,8 @@ PanelWindow {
         state: {
             if (panel.mode === "closed")
                 return ""
-            if (panel.mode === "polkit")
-                return cardHover.hovered ? "polkitHover" : "polkit"
+            if (panel.authOpen)
+                return "polkit"
             return panel.mode
         }
 
@@ -798,23 +1050,47 @@ PanelWindow {
                 }
             },
             State {
+                name: "power"
+                PropertyChanges {
+                    card.width: powerView.cardW
+                    card.height: powerView.cardH
+                    card.radius: 24
+                    card.opacity: 1
+                    powerView.opacity: 1
+                    powerView.scale: 1.0
+                    powerSlide.y: 0
+                }
+            },
+            State {
+                name: "powerprofile"
+                PropertyChanges {
+                    card.width: powerProfileView.cardW
+                    card.height: powerProfileView.cardH
+                    card.radius: 24
+                    card.opacity: 1
+                    powerProfileView.opacity: 1
+                    powerProfileView.scale: 1.0
+                    powerProfileSlide.y: 0
+                }
+            },
+            State {
+                name: "calendar"
+                PropertyChanges {
+                    card.width: calendarView.cardW
+                    card.height: calendarView.cardH
+                    card.radius: 24
+                    card.opacity: 1
+                    calendarView.opacity: 1
+                    calendarView.scale: 1.0
+                    calendarSlide.y: 0
+                }
+            },
+            State {
                 name: "polkit"
                 PropertyChanges {
                     card.width: polkitView.promptWidth
                     card.height: 40
                     card.radius: 20
-                    card.opacity: 1
-                    polkitView.opacity: 1
-                    polkitView.scale: 1.0
-                    polkitSlide.y: 0
-                }
-            },
-            State {
-                name: "polkitHover"
-                PropertyChanges {
-                    card.width: card.polkitHoverW
-                    card.height: card.polkitHoverH
-                    card.radius: 24
                     card.opacity: 1
                     polkitView.opacity: 1
                     polkitView.scale: 1.0
@@ -846,6 +1122,18 @@ PanelWindow {
                 }
             },
             State {
+                name: "launchToast"
+                PropertyChanges {
+                    card.width: launchToastView.cardW
+                    card.height: launchToastView.cardH
+                    card.radius: 23
+                    card.opacity: 1
+                    launchToastView.opacity: 1
+                    launchToastView.scale: 1.0
+                    launchToastSlide.y: 0
+                }
+            },
+            State {
                 name: "osd"
                 PropertyChanges {
                     card.width: osdView.cardW
@@ -870,7 +1158,7 @@ PanelWindow {
                         NumberAnimation {
                             target: card
                             properties: "width,height,radius"
-                            duration: panel.pillHovered ? 260 : 120
+                            duration: panel.pillHovered ? 220 : 120
                             easing.type: Easing.InOutCubic
                         }
                         NumberAnimation {
@@ -897,35 +1185,6 @@ PanelWindow {
                             duration: 180
                             easing.type: Easing.OutCubic
                         }
-                    }
-                    ScriptAction { script: card.morphing = false }
-                }
-            },
-            // Polkit pill <-> Polkit hovered card
-            Transition {
-                from: "polkit"
-                to: "polkitHover"
-                SequentialAnimation {
-                    ScriptAction { script: card.morphing = true }
-                    NumberAnimation {
-                        target: card
-                        properties: "width,height,radius"
-                        duration: 340
-                        easing.type: Easing.InOutCubic
-                    }
-                    ScriptAction { script: card.morphing = false }
-                }
-            },
-            Transition {
-                from: "polkitHover"
-                to: "polkit"
-                SequentialAnimation {
-                    ScriptAction { script: card.morphing = true }
-                    NumberAnimation {
-                        target: card
-                        properties: "width,height,radius"
-                        duration: 280
-                        easing.type: Easing.InOutCubic
                     }
                     ScriptAction { script: card.morphing = false }
                 }
@@ -973,7 +1232,123 @@ PanelWindow {
                     ScriptAction { script: card.morphing = false }
                 }
             },
-            // Closed -> Wallpaper / Launcher / PolkitHover / Notification / MediaToast
+            // Launcher -> Launch Toast (snappy immediate shrink, zero empty delay)
+            Transition {
+                from: "launcher"
+                to: "launchToast"
+                SequentialAnimation {
+                    ScriptAction { script: card.morphing = true }
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: launcherView
+                            property: "opacity"
+                            duration: 50
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: launcherView
+                            property: "scale"
+                            duration: 70
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: launchSlide
+                            property: "y"
+                            duration: 70
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: card
+                            properties: "width,height,radius"
+                            duration: 210
+                            easing.type: Easing.OutCubic
+                        }
+                        SequentialAnimation {
+                            PauseAnimation { duration: 15 }
+                            ParallelAnimation {
+                                NumberAnimation {
+                                    target: launchToastView
+                                    property: "opacity"
+                                    duration: 140
+                                    easing.type: Easing.OutCubic
+                                }
+                                NumberAnimation {
+                                    target: launchToastView
+                                    property: "scale"
+                                    duration: 190
+                                    easing.type: Easing.OutCubic
+                                }
+                                NumberAnimation {
+                                    target: launchToastSlide
+                                    property: "y"
+                                    duration: 190
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
+                        }
+                    }
+                    ScriptAction { script: card.morphing = false }
+                }
+            },
+            // Control Center -> Wi-Fi password pill (instant clean shrink into compact 40px pill)
+            Transition {
+                from: "control"
+                to: "polkit"
+                SequentialAnimation {
+                    ScriptAction { script: card.morphing = true }
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: controlView
+                            property: "opacity"
+                            duration: 45
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: controlView
+                            property: "scale"
+                            duration: 60
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: controlSlide
+                            property: "y"
+                            duration: 60
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: card
+                            properties: "width,height,radius"
+                            duration: 220
+                            easing.type: Easing.OutCubic
+                        }
+                        SequentialAnimation {
+                            PauseAnimation { duration: 110 }
+                            ParallelAnimation {
+                                NumberAnimation {
+                                    target: polkitView
+                                    property: "opacity"
+                                    duration: 110
+                                    easing.type: Easing.OutCubic
+                                }
+                                NumberAnimation {
+                                    target: polkitView
+                                    property: "scale"
+                                    duration: 120
+                                    easing.type: Easing.OutCubic
+                                }
+                                NumberAnimation {
+                                    target: polkitSlide
+                                    property: "y"
+                                    duration: 120
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
+                        }
+                    }
+                    ScriptAction { script: card.morphing = false }
+                }
+            },
+            // Closed -> Any other open view
             Transition {
                 from: ""
                 SequentialAnimation {
@@ -995,19 +1370,19 @@ PanelWindow {
                             PauseAnimation { duration: 55 }
                             ParallelAnimation {
                                 NumberAnimation {
-                                    targets: [wallView, themeView, launcherView, controlView, polkitView, notifView, mediaToastView, osdView]
+                                    targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                                     property: "opacity"
                                     duration: 230
                                     easing.type: Easing.OutCubic
                                 }
                                 NumberAnimation {
-                                    targets: [wallView, themeView, launcherView, controlView, polkitView, notifView, mediaToastView, osdView]
+                                    targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                                     property: "scale"
                                     duration: 290
                                     easing.type: Easing.OutCubic
                                 }
                                 NumberAnimation {
-                                    targets: [wallSlide, themeSlide, launchSlide, controlSlide, polkitSlide, notifSlide, mediaToastSlide, osdSlide]
+                                    targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
                                     property: "y"
                                     duration: 290
                                     easing.type: Easing.OutCubic
@@ -1018,240 +1393,6 @@ PanelWindow {
                     ScriptAction { script: card.morphing = false }
                 }
             },
-            // Wallpaper <-> Theme <-> Launcher direct card morphs
-            Transition {
-                from: "wallpaper"
-                to: "theme"
-                ParallelAnimation {
-                    NumberAnimation { target: wallView; property: "opacity"; duration: 80; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: wallView; property: "scale"; duration: 100; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: wallSlide; property: "y"; duration: 100; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: card; properties: "width,height,radius"; duration: 360; easing.type: Easing.InOutCubic }
-                    SequentialAnimation {
-                        PauseAnimation { duration: 75 }
-                        ParallelAnimation {
-                            NumberAnimation { target: themeView; property: "opacity"; duration: 220; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: themeView; property: "scale"; duration: 280; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: themeSlide; property: "y"; duration: 280; easing.type: Easing.OutCubic }
-                        }
-                    }
-                }
-            },
-            Transition {
-                from: "theme"
-                to: "wallpaper"
-                ParallelAnimation {
-                    NumberAnimation { target: themeView; property: "opacity"; duration: 80; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: themeView; property: "scale"; duration: 100; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: themeSlide; property: "y"; duration: 100; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: card; properties: "width,height,radius"; duration: 360; easing.type: Easing.InOutCubic }
-                    SequentialAnimation {
-                        PauseAnimation { duration: 75 }
-                        ParallelAnimation {
-                            NumberAnimation { target: wallView; property: "opacity"; duration: 220; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: wallView; property: "scale"; duration: 280; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: wallSlide; property: "y"; duration: 280; easing.type: Easing.OutCubic }
-                        }
-                    }
-                }
-            },
-            Transition {
-                from: "theme"
-                to: "launcher"
-                ParallelAnimation {
-                    NumberAnimation { target: themeView; property: "opacity"; duration: 80; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: themeView; property: "scale"; duration: 100; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: themeSlide; property: "y"; duration: 100; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: card; properties: "width,height,radius"; duration: 360; easing.type: Easing.InOutCubic }
-                    SequentialAnimation {
-                        PauseAnimation { duration: 75 }
-                        ParallelAnimation {
-                            NumberAnimation { target: launcherView; property: "opacity"; duration: 220; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: launcherView; property: "scale"; duration: 280; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: launchSlide; property: "y"; duration: 280; easing.type: Easing.OutCubic }
-                        }
-                    }
-                }
-            },
-            Transition {
-                from: "launcher"
-                to: "theme"
-                ParallelAnimation {
-                    NumberAnimation { target: launcherView; property: "opacity"; duration: 80; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: launcherView; property: "scale"; duration: 100; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: launchSlide; property: "y"; duration: 100; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: card; properties: "width,height,radius"; duration: 360; easing.type: Easing.InOutCubic }
-                    SequentialAnimation {
-                        PauseAnimation { duration: 75 }
-                        ParallelAnimation {
-                            NumberAnimation { target: themeView; property: "opacity"; duration: 220; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: themeView; property: "scale"; duration: 280; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: themeSlide; property: "y"; duration: 280; easing.type: Easing.OutCubic }
-                        }
-                    }
-                }
-            },
-            // Wallpaper -> Launcher (direct card morph)
-            Transition {
-                from: "wallpaper"
-                to: "launcher"
-                ParallelAnimation {
-                    NumberAnimation {
-                        target: wallView
-                        property: "opacity"
-                        duration: 80
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: wallView
-                        property: "scale"
-                        duration: 100
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: wallSlide
-                        property: "y"
-                        duration: 100
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: card
-                        properties: "width,height,radius"
-                        duration: 360
-                        easing.type: Easing.InOutCubic
-                    }
-                    SequentialAnimation {
-                        PauseAnimation { duration: 75 }
-                        ParallelAnimation {
-                            NumberAnimation {
-                                target: launcherView
-                                property: "opacity"
-                                duration: 220
-                                easing.type: Easing.OutCubic
-                            }
-                            NumberAnimation {
-                                target: launcherView
-                                property: "scale"
-                                duration: 280
-                                easing.type: Easing.OutCubic
-                            }
-                            NumberAnimation {
-                                target: launchSlide
-                                property: "y"
-                                duration: 280
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-                    }
-                }
-            },
-            // Launcher -> Wallpaper (direct card morph)
-            Transition {
-                from: "launcher"
-                to: "wallpaper"
-                ParallelAnimation {
-                    NumberAnimation {
-                        target: launcherView
-                        property: "opacity"
-                        duration: 80
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: launcherView
-                        property: "scale"
-                        duration: 100
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: launchSlide
-                        property: "y"
-                        duration: 100
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: card
-                        properties: "width,height,radius"
-                        duration: 360
-                        easing.type: Easing.InOutCubic
-                    }
-                    SequentialAnimation {
-                        PauseAnimation { duration: 75 }
-                        ParallelAnimation {
-                            NumberAnimation {
-                                target: wallView
-                                property: "opacity"
-                                duration: 220
-                                easing.type: Easing.OutCubic
-                            }
-                            NumberAnimation {
-                                target: wallView
-                                property: "scale"
-                                duration: 280
-                                easing.type: Easing.OutCubic
-                            }
-                            NumberAnimation {
-                                target: wallSlide
-                                property: "y"
-                                duration: 280
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-                    }
-                }
-            },
-            // Any open mode -> Polkit (direct card morph)
-            Transition {
-                to: "polkit"
-                ParallelAnimation {
-                    NumberAnimation {
-                        targets: [wallView, themeView, launcherView, controlView]
-                        property: "opacity"
-                        duration: 80
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        targets: [wallView, themeView, launcherView, controlView]
-                        property: "scale"
-                        duration: 100
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        targets: [wallSlide, themeSlide, launchSlide, controlSlide]
-                        property: "y"
-                        duration: 100
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: card
-                        properties: "width,height,radius"
-                        duration: 360
-                        easing.type: Easing.InOutCubic
-                    }
-                    SequentialAnimation {
-                        PauseAnimation { duration: 75 }
-                        ParallelAnimation {
-                            NumberAnimation {
-                                target: polkitView
-                                property: "opacity"
-                                duration: 220
-                                easing.type: Easing.OutCubic
-                            }
-                            NumberAnimation {
-                                target: polkitView
-                                property: "scale"
-                                duration: 280
-                                easing.type: Easing.OutCubic
-                            }
-                            NumberAnimation {
-                                target: polkitSlide
-                                property: "y"
-                                duration: 280
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-                    }
-                }
-            },
             // Open -> Closed
             Transition {
                 to: ""
@@ -1259,19 +1400,19 @@ PanelWindow {
                     ScriptAction { script: card.morphing = true }
                     ParallelAnimation {
                         NumberAnimation {
-                            targets: [wallView, themeView, launcherView, controlView, polkitView, notifView, mediaToastView, osdView]
+                            targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                             property: "opacity"
                             duration: 70
                             easing.type: Easing.OutCubic
                         }
                         NumberAnimation {
-                            targets: [wallView, themeView, launcherView, controlView, polkitView, notifView, mediaToastView, osdView]
+                            targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                             property: "scale"
                             duration: 90
                             easing.type: Easing.OutCubic
                         }
                         NumberAnimation {
-                            targets: [wallSlide, themeSlide, launchSlide, controlSlide, polkitSlide, notifSlide, mediaToastSlide, osdSlide]
+                            targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
                             property: "y"
                             duration: 90
                             easing.type: Easing.OutCubic
@@ -1293,6 +1434,41 @@ PanelWindow {
                                 duration: 60
                                 easing.type: Easing.OutCubic
                             }
+                        }
+                    }
+                    ScriptAction { script: card.morphing = false }
+                }
+            },
+            // Any open view -> any other open view (fallback direct card morph)
+            Transition {
+                from: "*"
+                to: "*"
+                SequentialAnimation {
+                    ScriptAction { script: card.morphing = true }
+                    ParallelAnimation {
+                        NumberAnimation {
+                            targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                            property: "opacity"
+                            duration: 180
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                            property: "scale"
+                            duration: 240
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+                            property: "y"
+                            duration: 240
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: card
+                            properties: "width,height,radius"
+                            duration: 340
+                            easing.type: Easing.InOutCubic
                         }
                     }
                     ScriptAction { script: card.morphing = false }
@@ -1336,6 +1512,7 @@ PanelWindow {
         LauncherView {
             id: launcherView
             active: panel.mode === "launcher"
+            appIconMap: panel.appIconMap
             width: card.launchW
             height: card.launchH
             anchors.top: parent.top
@@ -1345,16 +1522,22 @@ PanelWindow {
             scale: 0.94
             transform: Translate { id: launchSlide; y: 10 }
             onRequestClose: panel.mode = "closed"
+            onAppLaunched: (appName, appIcon, appId) => {
+                launchToastView.appName = appName
+                launchToastView.appIcon = appIcon
+                launchToastView.appId = appId
+                panel.mode = "launchToast"
+            }
         }
 
         ControlCenterView {
             id: controlView
             active: panel.mode === "control"
-            volumeValue: panel.sinkVol
-            volumeMuted: panel.sinkMuted
-            micMuted: panel.sourceMuted
-            brightnessValue: panel.cachedBrightnessPct > 0 ? (panel.cachedBrightnessPct / 100.0) : 1.0
-            dndEnabled: panel.dndEnabled
+            nightLightEnabled: panel.nightLightEnabled
+            recordingActive: panel.recordingActive
+            recordElapsedSec: panel.recordElapsedSec
+            recordDesktopAudio: panel.recordDesktopAudio
+            recordMicAudio: panel.recordMicAudio
             width: controlView.cardW
             height: card.height
             anchors.top: parent.top
@@ -1368,42 +1551,72 @@ PanelWindow {
                 panel.mode = "closed"
                 panel.requestLock()
             }
-            onToggleDnd: panel.dndEnabled = !panel.dndEnabled
-            onToggleVolumeMute: {
-                if (panel.sink?.audio)
-                    panel.sink.audio.muted = !panel.sink.audio.muted
+            onRequestPowerMenu: panel.mode = "power"
+            onRequestWifiPassword: (net) => {
+                polkitView.startWifi(net)
+                panel.mode = "wifipass"
+                Qt.callLater(() => polkitView.focusInput())
             }
-            onToggleMicMute: {
-                if (panel.source?.audio)
-                    panel.source.audio.muted = !panel.source.audio.muted
+            onToggleNightLight: panel.toggleNightLight()
+            onSetRecordAudio: (desktopAudio, micAudio) => {
+                panel.recordDesktopAudio = desktopAudio
+                panel.recordMicAudio = micAudio
             }
-            onVolumeScrubbed: (v) => {
-                if (panel.sink?.audio) {
-                    panel.sink.audio.muted = false
-                    panel.sink.audio.volume = v
-                }
-            }
-            onBrightnessScrubbed: (v) => {
-                const pct = Math.max(5, Math.min(100, Math.round(v * 20) * 5))
-                panel.cachedBrightnessPct = pct
-                const maxVal = parseInt(maxBrightnessFile.text().trim()) || 19200
-                const raw = Math.max(2, Math.min(maxVal, Math.round(Math.pow(pct / 100.0, 4) * maxVal)))
-                if (brightnessSetProc.running) {
-                    panel.pendingBrightnessRaw = raw
-                } else {
-                    brightnessSetProc.rawTarget = raw
-                    brightnessSetProc.running = true
-                }
-            }
+            onStartRecording: (desktopAudio, micAudio) => panel.startRecording(desktopAudio, micAudio)
+            onStopRecording: panel.stopRecording()
+        }
+
+        PowerView {
+            id: powerView
+            active: panel.mode === "power"
+            caffeineEnabled: panel.caffeineEnabled
+            width: powerView.cardW
+            height: powerView.cardH
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            opacity: 0
+            visible: opacity > 0
+            scale: 0.94
+            transform: Translate { id: powerSlide; y: 10 }
+            onRequestClose: panel.mode = "closed"
+            onRequestLock: panel.requestLock()
+            onToggleCaffeine: panel.caffeineEnabled = !panel.caffeineEnabled
+        }
+
+        PowerProfileView {
+            id: powerProfileView
+            active: panel.mode === "powerprofile"
+            width: powerProfileView.cardW
+            height: powerProfileView.cardH
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            opacity: 0
+            visible: opacity > 0
+            scale: 0.94
+            transform: Translate { id: powerProfileSlide; y: 10 }
+            onRequestClose: panel.mode = "closed"
+        }
+
+        CalendarView {
+            id: calendarView
+            active: panel.mode === "calendar"
+            width: calendarView.cardW
+            height: calendarView.cardH
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            opacity: 0
+            visible: opacity > 0
+            scale: 0.94
+            transform: Translate { id: calendarSlide; y: 10 }
+            onRequestClose: panel.mode = "closed"
         }
 
         PolkitView {
             id: polkitView
-            active: panel.mode === "polkit"
-            hovered: cardHover.hovered
+            active: panel.authOpen
             flow: polkitAgent.flow
             width: card.width
-            height: card.height
+            height: 40
             anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
             opacity: 0
@@ -1447,6 +1660,23 @@ PanelWindow {
             transform: Translate { id: mediaToastSlide; y: 8 }
             onDismissToast: {
                 if (panel.mode === "mediaToast")
+                    panel.mode = "closed"
+            }
+        }
+
+        LaunchToastView {
+            id: launchToastView
+            active: panel.mode === "launchToast"
+            width: card.width
+            height: card.height
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            opacity: 0
+            visible: opacity > 0
+            scale: 0.94
+            transform: Translate { id: launchToastSlide; y: 8 }
+            onDismissToast: {
+                if (panel.mode === "launchToast")
                     panel.mode = "closed"
             }
         }

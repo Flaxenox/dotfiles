@@ -17,7 +17,19 @@ systemd-sysusers || true
 
 echo "==> 2. Installing /etc/greetd configuration..."
 install -d -m 755 /etc/greetd /etc/greetd/quickshell /etc/greetd/theme
-install -m 644 "$SCRIPT_DIR/config.toml" /etc/greetd/config.toml
+cat > /etc/greetd/config.toml <<EOF
+[terminal]
+vt = 1
+
+[initial_session]
+command = "/etc/greetd/start-session.sh"
+user = "$TARGET_USER"
+
+[default_session]
+command = "/etc/greetd/run-greeter.sh"
+user = "greeter"
+EOF
+chmod 644 /etc/greetd/config.toml
 install -m 644 "$SCRIPT_DIR/hyprland.lua" /etc/greetd/hyprland.lua
 install -m 755 "$SCRIPT_DIR/run-greeter.sh" /etc/greetd/run-greeter.sh
 install -m 755 "$SCRIPT_DIR/start-session.sh" /etc/greetd/start-session.sh

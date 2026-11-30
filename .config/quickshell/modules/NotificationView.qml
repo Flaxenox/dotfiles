@@ -62,15 +62,18 @@ Item {
         }
     }
 
-    // Left-click invokes default action (e.g. jump to browser tab); right-click dismisses
+    // Left-click invokes default action (or dismisses if none); right-click always dismisses
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: (mouse) => {
             if (mouse.button === Qt.RightButton) {
                 view.dismissCurrent()
-            } else if (mouse.button === Qt.LeftButton && view.defaultAction) {
-                view.invokeAction(view.defaultAction)
+            } else if (mouse.button === Qt.LeftButton) {
+                if (view.defaultAction)
+                    view.invokeAction(view.defaultAction)
+                else
+                    view.dismissCurrent()
             }
         }
     }
@@ -140,7 +143,7 @@ Item {
             // Summary + app name + body
             Column {
                 id: textCol
-                width: parent.width - iconBox.width - closeBtn.width - 20
+                width: parent.width - iconBox.width - 10
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
 
@@ -215,34 +218,6 @@ Item {
                     maximumLineCount: view.hovered ? 5 : 2
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
-                }
-            }
-
-            // Dismiss button
-            Rectangle {
-                id: closeBtn
-                width: 24
-                height: 24
-                radius: 12
-                anchors.top: parent.top
-                color: closeHover.hovered ? Colors.surfaceAlt : "transparent"
-                Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
-
-                HoverHandler { id: closeHover }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: view.dismissCurrent()
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "\ue5cd"
-                    font.family: "Material Symbols Rounded"
-                    font.pixelSize: 15
-                    font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 20, "wght": 600 })
-                    color: closeHover.hovered ? Colors.text : Colors.textMuted
                 }
             }
         }

@@ -24,5 +24,7 @@ flatpak
 qt6-languageserver
 lua-language-server
 upower
+tuned
+tuned-ppd
 gpu-screen-recorder
 greetd

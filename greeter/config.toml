@@ -1,6 +1,10 @@
 [terminal]
 vt = 1
 
+[initial_session]
+command = "/etc/greetd/start-session.sh"
+user = "flaxenox"
+
 [default_session]
 command = "/etc/greetd/run-greeter.sh"
 user = "greeter"

@@ -8,7 +8,9 @@ Item {
     id: view
 
     required property bool active
+    property var appIconMap: ({})
     signal requestClose()
+    signal appLaunched(string appName, string appIcon, string appId)
 
     property string query: ""
 
@@ -74,13 +76,40 @@ Item {
         + visibleRows * (rowHeight + rowSpacing) - rowSpacing
         + (visibleRows >= maxVisibleRows ? 23 : 0)
 
+    function resolveEntryIcon(entry): string {
+        if (!entry)
+            return ""
+        const map = view.appIconMap || ({})
+        const candidates = [entry.icon, entry.id, (entry.name || "").toLowerCase()]
+        for (let i = 0; i < candidates.length; i++) {
+            const c = String(candidates[i] ?? "").trim()
+            if (!c)
+                continue
+            const bare = c.replace(/^.*\./, "").toLowerCase()
+            const hit = map[c] || map[c.toLowerCase()] || map[bare]
+            if (hit)
+                return hit
+            if (!c.startsWith("/")) {
+                const found = Quickshell.iconPath(c, true)
+                if (found && found !== "")
+                    return found
+                if (bare !== c) {
+                    const foundBare = Quickshell.iconPath(bare, true)
+                    if (foundBare && foundBare !== "")
+                        return foundBare
+                }
+            }
+        }
+        return map["application-x-executable"] || Quickshell.iconPath("application-x-executable", true)
+    }
+
     function launchIndex(idx): void {
         if (idx < 0 || idx >= view.filteredApps.length)
             return
         const entry = view.filteredApps[idx]
         if (!entry)
             return
-        view.requestClose()
+        view.appLaunched(entry.name || "App", view.resolveEntryIcon(entry), entry.id || "")
         entry.execute()
     }
 
@@ -173,8 +202,42 @@ Item {
         color: Colors.border
     }
 
+    Item {
+        id: emptyState
+        anchors.fill: appList
+        opacity: view.filteredApps.length === 0 ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+        Row {
+            anchors.centerIn: parent
+            spacing: 8
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "\uea76"
+                font.family: "Material Symbols Rounded"
+                font.pixelSize: 18
+                font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 24, "wght": 600 })
+                color: Colors.secondary
+                opacity: 0.65
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Application not found"
+                font.family: "Gabarito"
+                font.weight: Font.Medium
+                font.pixelSize: 13
+                color: Colors.secondary
+                opacity: 0.7
+            }
+        }
+    }
+
     ListView {
         id: appList
+        visible: view.filteredApps.length > 0
         anchors.top: divider.bottom
         anchors.topMargin: 8
         anchors.left: parent.left
@@ -228,7 +291,7 @@ Item {
                     width: 22
                     height: 22
                     asynchronous: true
-                    source: Quickshell.iconPath(row.modelData.icon, "application-x-executable")
+                    source: view.resolveEntryIcon(row.modelData)
                 }
 
                 Text {

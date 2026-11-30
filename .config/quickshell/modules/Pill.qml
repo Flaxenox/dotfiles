@@ -5,6 +5,16 @@ import Quickshell.Services.UPower
 PanelWindow {
   id: pillPanel
   property bool wallpaperOpen: false
+  property bool caffeineEnabled: false
+  property bool nightLightEnabled: false
+  property bool recordingActive: false
+  property int recordElapsedSec: 0
+  readonly property real idleWidth: pill.idleWidth
+  signal toggleCaffeine()
+  signal toggleNightLight()
+  signal stopRecording()
+  signal openControl()
+  signal openCalendar()
   readonly property alias hovered: hover.hovered
   anchors { top: true }
   mask: Region { item: hoverHit }
@@ -19,7 +29,7 @@ PanelWindow {
     anchors.top: parent.top
     anchors.topMargin: 12
     anchors.horizontalCenter: parent.horizontalCenter
-    width: hover.hovered ? 500 : 90
+    width: hover.hovered ? 500 : pill.idleWidth
     height: hover.hovered ? 100 : 40
   }
 
@@ -28,13 +38,27 @@ PanelWindow {
   }
   Rectangle {
     id: pill
+    readonly property int activeIndicatorCount:
+      (pillPanel.caffeineEnabled ? 1 : 0)
+      + (pillPanel.nightLightEnabled ? 1 : 0)
+      + (pillPanel.recordingActive ? 1 : 0)
+    readonly property real activeIndicatorsWidth: {
+      if (activeIndicatorCount === 0)
+        return 0
+      const wCaff = pillPanel.caffeineEnabled ? 18 : 0
+      const wMoon = pillPanel.nightLightEnabled ? 16 : 0
+      const wRec = pillPanel.recordingActive ? 16 : 0
+      return 6 + wCaff + wMoon + wRec + (activeIndicatorCount - 1) * 5
+    }
+    property real idleWidth: activeIndicatorCount > 0 ? Math.round(92 + activeIndicatorsWidth) : 90
+    Behavior on idleWidth { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     clip: true
     opacity: pillPanel.wallpaperOpen ? 0 : 1
     Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 180; easing.type: Easing.OutCubic } }
     anchors.top: parent.top
     anchors.topMargin: 12
     anchors.horizontalCenter: parent.horizontalCenter
-    width: 90
+    width: idleWidth
     height: 40
     radius: 30
     color: '#1e2019'
@@ -49,6 +73,8 @@ PanelWindow {
         clockText.x: 36
         clockText.y: 15
         clockText.scale: 1.16
+        batteryWrap.x: 36 + (clockText.width * 1.16 - batteryWrap.width) / 2
+        batteryWrap.y: 15 + clockText.height * 1.16 + 1
         dateText.opacity: pillPanel.wallpaperOpen ? 0 : 1
         dateText.scale: 1.0
         dateSlide.y: 0
@@ -76,6 +102,12 @@ PanelWindow {
           NumberAnimation {
             target: clockText
             properties: "x,y,scale"
+            duration: 360
+            easing.type: Easing.InOutCubic
+          }
+          NumberAnimation {
+            target: batteryWrap
+            properties: "x,y"
             duration: 360
             easing.type: Easing.InOutCubic
           }
@@ -128,6 +160,7 @@ PanelWindow {
         }
       },
       Transition {
+        id: collapseTransition
         from: "hovered"
         to: ""
         ParallelAnimation {
@@ -161,12 +194,31 @@ PanelWindow {
             duration: 260
             easing.type: Easing.InOutCubic
           }
+          NumberAnimation {
+            target: batteryWrap
+            properties: "x,y"
+            duration: 260
+            easing.type: Easing.InOutCubic
+          }
         }
       }
     ]
 
     HoverHandler {
       id: hover
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      z: -1
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      cursorShape: Qt.PointingHandCursor
+      onClicked: (mouse) => {
+        if (mouse.button === Qt.RightButton)
+          pillPanel.openCalendar()
+        else
+          pillPanel.openControl()
+      }
     }
 
     Item {
@@ -179,13 +231,10 @@ PanelWindow {
       Item {
         id: batteryWrap
         readonly property bool onBattery: UPower.onBattery
-        readonly property bool canShow: onBattery && !hover.hovered && !pillPanel.wallpaperOpen
         property real leftFrac: 0.0
         property real rightFrac: 0.0
-        property int revealDelay: 0
-        anchors.top: parent.top
-        anchors.topMargin: 30
-        anchors.horizontalCenter: parent.horizontalCenter
+        x: (500 - width) / 2
+        y: 30
         width: 54
         height: 4
         opacity: 0
@@ -193,20 +242,23 @@ PanelWindow {
         transformOrigin: Item.Center
         visible: opacity > 0
 
-        Component.onCompleted: {
-          if (canShow) {
-            opacity = 1.0
-            scale = 1.0
-            leftFrac = 0.0
-            rightFrac = 1.0
-          }
+        function snapVisible(): void {
+          batteryInAnim.stop()
+          batteryOutAnim.stop()
+          opacity = 1.0
+          scale = 1.0
+          leftFrac = 0.0
+          rightFrac = 1.0
         }
 
-        function startIn(delayMs: int): void {
+        Component.onCompleted: {
+          if (onBattery)
+            snapVisible()
+        }
+
+        function startIn(): void {
           batteryOutAnim.stop()
-          batteryQuickHideAnim.stop()
           batteryInAnim.stop()
-          revealDelay = delayMs
           leftFrac = 0.0
           rightFrac = 0.0
           opacity = 0.0
@@ -216,56 +268,40 @@ PanelWindow {
 
         function startPlugOut(): void {
           batteryInAnim.stop()
-          batteryQuickHideAnim.stop()
           batteryOutAnim.stop()
           leftFrac = 0.0
           rightFrac = 1.0
           batteryOutAnim.start()
         }
 
-        function startQuickHide(): void {
-          batteryInAnim.stop()
-          batteryOutAnim.stop()
-          batteryQuickHideAnim.restart()
-        }
-
         onOnBatteryChanged: {
-          if (hover.hovered || pillPanel.wallpaperOpen)
-            return
-          if (onBattery)
-            startIn(0)
-          else if (opacity > 0.01)
+          if (onBattery) {
+            if (pillPanel.visible && !pillPanel.wallpaperOpen)
+              startIn()
+            else
+              snapVisible()
+          } else if (opacity > 0.01) {
             startPlugOut()
-        }
-
-        Connections {
-          target: hover
-          function onHoveredChanged(): void {
-            if (hover.hovered && batteryWrap.opacity > 0)
-              batteryWrap.startQuickHide()
-            else if (batteryWrap.canShow)
-              batteryWrap.startIn(110)
           }
         }
 
         Connections {
           target: pillPanel
+          function onVisibleChanged(): void {
+            if (pillPanel.visible && batteryWrap.onBattery && !batteryInAnim.running && batteryWrap.opacity < 0.99)
+              batteryWrap.snapVisible()
+          }
           function onWallpaperOpenChanged(): void {
-            if (pillPanel.wallpaperOpen && batteryWrap.opacity > 0)
-              batteryWrap.startQuickHide()
-            else if (batteryWrap.canShow)
-              batteryWrap.startIn(110)
+            if (!pillPanel.wallpaperOpen && batteryWrap.onBattery && !batteryInAnim.running && batteryWrap.opacity < 0.99)
+              batteryWrap.snapVisible()
           }
         }
 
-        SequentialAnimation {
+        ParallelAnimation {
           id: batteryInAnim
-          PauseAnimation { duration: batteryWrap.revealDelay }
-          ParallelAnimation {
-            NumberAnimation { target: batteryWrap; property: "opacity"; from: 0.0; to: 1.0; duration: 300; easing.type: Easing.InOutCubic }
-            NumberAnimation { target: batteryWrap; property: "scale"; from: 0.94; to: 1.0; duration: 340; easing.type: Easing.InOutCubic }
-            NumberAnimation { target: batteryWrap; property: "rightFrac"; from: 0.0; to: 1.0; duration: 640; easing.type: Easing.InOutCubic }
-          }
+          NumberAnimation { target: batteryWrap; property: "opacity"; from: 0.0; to: 1.0; duration: 300; easing.type: Easing.InOutCubic }
+          NumberAnimation { target: batteryWrap; property: "scale"; from: 0.94; to: 1.0; duration: 340; easing.type: Easing.InOutCubic }
+          NumberAnimation { target: batteryWrap; property: "rightFrac"; from: 0.0; to: 1.0; duration: 640; easing.type: Easing.InOutCubic }
         }
 
         ParallelAnimation {
@@ -278,12 +314,6 @@ PanelWindow {
               NumberAnimation { target: batteryWrap; property: "scale"; to: 0.94; duration: 300; easing.type: Easing.InOutCubic }
             }
           }
-        }
-
-        ParallelAnimation {
-          id: batteryQuickHideAnim
-          NumberAnimation { target: batteryWrap; property: "opacity"; to: 0.0; duration: 90; easing.type: Easing.OutCubic }
-          NumberAnimation { target: batteryWrap; property: "scale"; to: 0.78; duration: 110; easing.type: Easing.OutCubic }
         }
 
         Rectangle {
@@ -307,17 +337,157 @@ PanelWindow {
       Clock {
         id: clockText
         x: (500 - width) / 2
-        y: (UPower.onBattery || batteryWrap.opacity > 0.05) ? 6 : (40 - height) / 2
+        y: (40 - height) / 2
         transformOrigin: Item.TopLeft
         scale: 1.0
+        transform: Translate {
+          id: clockShift
+          x: (!hover.hovered && pill.activeIndicatorsWidth > 0) ? -(pill.activeIndicatorsWidth / 2) : 0
+          y: (!hover.hovered && (UPower.onBattery || batteryWrap.opacity > 0.05)) ? -2.5 : 0
+          Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+          Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.InOutCubic } }
+        }
         opacity: pillPanel.wallpaperOpen ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 160; easing.type: Easing.OutCubic } }
-        Behavior on y { enabled: !hover.hovered; NumberAnimation { duration: 240; easing.type: Easing.InOutCubic } }
+      }
+      Row {
+        id: statusIndicatorsRow
+        x: clockText.x + clockShift.x + clockText.width * clockText.scale + (hover.hovered ? 10 : 6)
+        y: clockText.y + clockShift.y + (clockText.height * clockText.scale - height) / 2
+        height: 20
+        spacing: hover.hovered ? 7 : 5
+        opacity: pillPanel.wallpaperOpen ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 160; easing.type: Easing.OutCubic } }
+
+        CaffeineIcon {
+          id: pillCaffeine
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.verticalCenterOffset: -2
+          width: pillPanel.caffeineEnabled ? implicitWidth : 0
+          active: pillPanel.caffeineEnabled
+          animateSteam: pillPanel.caffeineEnabled && !pillPanel.wallpaperOpen
+          iconSize: 14
+          color: Colors.primary
+          opacity: (pillPanel.caffeineEnabled && !pillPanel.wallpaperOpen) ? 1 : 0
+          scale: (pillPanel.caffeineEnabled && !pillPanel.wallpaperOpen) ? 1.0 : 0.65
+          visible: opacity > 0
+          Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+          Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+          MouseArea {
+            anchors.fill: parent
+            enabled: hover.hovered && pillPanel.caffeineEnabled
+            acceptedButtons: Qt.LeftButton
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: pillPanel.toggleCaffeine()
+          }
+        }
+
+        // Night Light moon logo when active
+        Item {
+          id: pillMoon
+          anchors.verticalCenter: parent.verticalCenter
+          width: pillPanel.nightLightEnabled ? 16 : 0
+          height: 18
+          opacity: (pillPanel.nightLightEnabled && !pillPanel.wallpaperOpen) ? 1 : 0
+          scale: (pillPanel.nightLightEnabled && !pillPanel.wallpaperOpen) ? 1.0 : 0.65
+          visible: opacity > 0
+          Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+          Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+
+          Rectangle {
+            anchors.centerIn: parent
+            width: 18
+            height: 18
+            radius: 9
+            color: "#fab387"
+            opacity: 0.16
+          }
+
+          Text {
+            anchors.centerIn: parent
+            text: "\ue51c"
+            font.family: "Material Symbols Rounded"
+            font.pixelSize: 14
+            font.variableAxes: ({ "FILL": 1, "GRAD": 0, "opsz": 20, "wght": 600 })
+            color: "#fab387"
+            rotation: -12
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            enabled: hover.hovered && pillPanel.nightLightEnabled
+            acceptedButtons: Qt.LeftButton
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: pillPanel.toggleNightLight()
+          }
+        }
+
+        // Screen Recording pulsing dot with ring around it when recording
+        Item {
+          id: pillRecBadge
+          anchors.verticalCenter: parent.verticalCenter
+          width: pillPanel.recordingActive ? 16 : 0
+          height: 16
+          opacity: (pillPanel.recordingActive && !pillPanel.wallpaperOpen) ? 1 : 0
+          scale: (pillPanel.recordingActive && !pillPanel.wallpaperOpen) ? 1.0 : 0.65
+          visible: opacity > 0
+          Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+          Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+
+          Rectangle {
+            id: recRing
+            anchors.centerIn: parent
+            width: 14
+            height: 14
+            radius: 7
+            color: Qt.rgba(0.953, 0.545, 0.659, 0.14)
+            border.width: 1.5
+            border.color: "#f38ba8"
+
+            SequentialAnimation on scale {
+              running: pillPanel.recordingActive && !pillPanel.wallpaperOpen
+              loops: Animation.Infinite
+              NumberAnimation { from: 0.94; to: 1.08; duration: 750; easing.type: Easing.InOutSine }
+              NumberAnimation { from: 1.08; to: 0.94; duration: 750; easing.type: Easing.InOutSine }
+            }
+
+            SequentialAnimation on opacity {
+              running: pillPanel.recordingActive && !pillPanel.wallpaperOpen
+              loops: Animation.Infinite
+              NumberAnimation { from: 0.95; to: 0.45; duration: 750; easing.type: Easing.InOutSine }
+              NumberAnimation { from: 0.45; to: 0.95; duration: 750; easing.type: Easing.InOutSine }
+            }
+          }
+
+          Rectangle {
+            id: recDot
+            anchors.centerIn: parent
+            width: 6
+            height: 6
+            radius: 3
+            color: "#f38ba8"
+
+            SequentialAnimation on opacity {
+              running: pillPanel.recordingActive && !pillPanel.wallpaperOpen
+              loops: Animation.Infinite
+              NumberAnimation { from: 1.0; to: 0.45; duration: 750; easing.type: Easing.InOutSine }
+              NumberAnimation { from: 0.45; to: 1.0; duration: 750; easing.type: Easing.InOutSine }
+            }
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            enabled: hover.hovered && pillPanel.recordingActive
+            acceptedButtons: Qt.LeftButton
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: pillPanel.stopRecording()
+          }
+        }
       }
       Text {
         id: dateText
         anchors.top: clockText.bottom
-        anchors.topMargin: 7
+        anchors.topMargin: batteryWrap.onBattery ? (Math.ceil(clockText.height * 0.16) + 9) : 7
         anchors.left: clockText.left
         text: Qt.formatDateTime(clockText.date, "ddd, MMM d")
         color: Colors.textMuted

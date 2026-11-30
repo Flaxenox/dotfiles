@@ -14,6 +14,7 @@ PanelWindow {
 
     signal locking()
 
+    property bool externalLocked: false
     property bool capturing: false
     property bool scReady: false
     property bool active: false
@@ -206,7 +207,7 @@ PanelWindow {
         timeout: 180
         respectInhibitors: true
         onIsIdleChanged: {
-            if (isIdle && !lockPanel.locked)
+            if (isIdle && !lockPanel.locked && !lockPanel.externalLocked)
                 lockPanel.lock()
         }
     }
@@ -227,7 +228,7 @@ PanelWindow {
         respectInhibitors: true
         onIsIdleChanged: {
             if (isIdle) {
-                if (!lockPanel.locked)
+                if (!lockPanel.locked && !lockPanel.externalLocked)
                     lockPanel.lock()
                 suspendDelayTimer.restart()
             } else {

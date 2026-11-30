@@ -7,13 +7,17 @@ hl.monitor({
 
 hl.config({
     misc = {
-        disable_hyprland_logo    = true,
-        disable_splash_rendering = true,
-        background_color         = 0xff12140e,
+        disable_hyprland_logo          = true,
+        disable_splash_rendering       = true,
+        disable_watchdog_warning       = true,
+        disable_xdg_env_checks         = true,
+        disable_hyprland_guiutils_check = true,
+        disable_autoreload             = true,
+        background_color               = 0xff12140e,
     },
 
     animations = {
-        enabled = true,
+        enabled = false,
     },
 
     input = {

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import Quickshell.Services.Polkit
 import ".."
 
@@ -7,11 +8,15 @@ Item {
     id: view
 
     property bool active: false
-    property bool hovered: false
     property AuthFlow flow: null
+    property bool askpassMode: false
+    property string askpassFifo: ""
+    property string askpassPromptText: ""
+    property bool wifiMode: false
+    property var wifiNetwork: null
     property bool submitting: false
     property bool authError: false
-    property bool showVisibleText: view.flow?.responseVisible ?? false
+    property bool showVisibleText: (view.askpassMode || view.wifiMode) ? false : (view.flow?.responseVisible ?? false)
 
     signal requestClose()
 
@@ -22,18 +27,65 @@ Item {
     readonly property int promptWidth: view.showVisibleText
         ? Math.min(Math.max(140, passInput.text.length * 9 + 44), 380)
         : Math.min(Math.max(90, passInput.text.length * view.dotStep + 32), 380)
-    readonly property string promptLabel: {
-        const raw = String(view.flow?.inputPrompt ?? "")
-        const cleaned = raw.replace(/:\s*$/, "").trim()
-        return cleaned.length > 0 ? cleaned : "Password"
-    }
 
     function reset(): void {
+        view.askpassMode = false
+        view.askpassFifo = ""
+        view.askpassPromptText = ""
+        view.wifiMode = false
+        view.wifiNetwork = null
         view.submitting = false
         view.authError = false
         closeDelayTimer.stop()
+        wifiTimeoutTimer.stop()
         passInput.text = ""
         dotsRow.sync()
+    }
+
+    function cancelWifi(): void {
+        view.wifiMode = false
+        view.wifiNetwork = null
+        view.submitting = false
+        wifiTimeoutTimer.stop()
+    }
+
+    function startWifi(net): void {
+        cancelAskpass()
+        cancelWifi()
+        closeDelayTimer.stop()
+        view.wifiMode = true
+        view.wifiNetwork = net
+        view.submitting = false
+        view.authError = false
+        passInput.text = ""
+        dotsRow.sync()
+    }
+
+    function cancelAskpass(): void {
+        const fifo = view.askpassFifo
+        view.askpassFifo = ""
+        view.askpassMode = false
+        if (fifo !== "") {
+            Quickshell.execDetached([
+                "/bin/sh", "-c",
+                "printf 'CANCEL\\n' > \"$1\" 2>/dev/null || true",
+                "qs-askpass-cancel", fifo
+            ])
+        }
+    }
+
+    function startAskpass(promptText: string, fifoPath: string, isRetry: bool): void {
+        cancelAskpass()
+        closeDelayTimer.stop()
+        view.askpassMode = true
+        view.askpassFifo = fifoPath
+        view.askpassPromptText = promptText
+        view.submitting = false
+        view.authError = isRetry
+        passInput.text = ""
+        dotsRow.sync()
+        if (isRetry)
+            Qt.callLater(() => shakeAnim.restart())
     }
 
     function focusInput(): void {
@@ -59,9 +111,40 @@ Item {
     }
 
     function submit(): void {
-        if (!view.active || !view.flow || view.submitting)
+        if (!view.active || view.submitting)
             return
         if (passInput.text.length === 0)
+            return
+        if (view.wifiMode) {
+            if (!view.wifiNetwork)
+                return
+            view.authError = false
+            view.submitting = true
+            view.wifiNetwork.connectWithPsk(passInput.text)
+            passInput.text = ""
+            dotsRow.sync()
+            wifiTimeoutTimer.restart()
+            return
+        }
+        if (view.askpassMode) {
+            const fifo = view.askpassFifo
+            const pw = passInput.text
+            view.askpassFifo = ""
+            view.askpassMode = false
+            view.authError = false
+            passInput.text = ""
+            dotsRow.sync()
+            if (fifo !== "") {
+                Quickshell.execDetached([
+                    "/bin/sh", "-c",
+                    "printf 'OK:%s\\n' \"$1\" > \"$2\" 2>/dev/null || true",
+                    "qs-askpass-reply", pw, fifo
+                ])
+            }
+            view.requestClose()
+            return
+        }
+        if (!view.flow)
             return
         view.authError = false
         view.submitting = true
@@ -72,9 +155,54 @@ Item {
 
     function cancel(): void {
         closeDelayTimer.stop()
+        if (view.wifiMode) {
+            cancelWifi()
+            passInput.text = ""
+            dotsRow.sync()
+            view.requestClose()
+            return
+        }
+        if (view.askpassMode) {
+            cancelAskpass()
+            passInput.text = ""
+            dotsRow.sync()
+            view.requestClose()
+            return
+        }
         if (view.flow && !view.flow.isCompleted)
             view.flow.cancelAuthenticationRequest()
         view.requestClose()
+    }
+
+    Timer {
+        id: wifiTimeoutTimer
+        interval: 12000
+        repeat: false
+        onTriggered: {
+            if (view.wifiMode && view.submitting) {
+                view.submitting = false
+                view.cancelWifi()
+                view.requestClose()
+            }
+        }
+    }
+
+    Connections {
+        target: view.wifiNetwork
+        function onConnectedChanged(): void {
+            if (view.wifiMode && view.submitting && view.wifiNetwork?.connected) {
+                wifiTimeoutTimer.stop()
+                view.submitting = false
+                view.cancelWifi()
+                view.requestClose()
+            }
+        }
+        function onConnectionFailed(reason): void {
+            if (view.wifiMode && view.submitting) {
+                wifiTimeoutTimer.stop()
+                view.handleRetryError()
+            }
+        }
     }
 
     Timer {
@@ -93,56 +221,29 @@ Item {
         NumberAnimation { target: promptShake; property: "x"; to: 0;  duration: 45; easing.type: Easing.OutCubic }
     }
 
-    // Password prompt stays pinned at the top so typing never shifts when hovering
+    // Compact pill password prompt
     Rectangle {
         id: promptPill
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.topMargin: view.hovered ? 10 : 0
-        anchors.leftMargin: view.hovered ? 12 : 0
-        anchors.rightMargin: view.hovered ? 12 : 0
-        height: view.hovered ? 38 : 40
+        anchors.fill: parent
         radius: height / 2
-        color: view.hovered ? Colors.background : "transparent"
+        color: "transparent"
         clip: true
-        border.width: view.hovered ? 1 : 0
-        border.color: view.authError ? "#f38ba8" : (passInput.activeFocus ? Colors.primary : Colors.border)
         transform: Translate { id: promptShake; x: 0 }
 
-        Behavior on anchors.topMargin { NumberAnimation { duration: 280; easing.type: Easing.InOutCubic } }
-        Behavior on anchors.leftMargin { NumberAnimation { duration: 280; easing.type: Easing.InOutCubic } }
-        Behavior on anchors.rightMargin { NumberAnimation { duration: 280; easing.type: Easing.InOutCubic } }
-        Behavior on height { NumberAnimation { duration: 280; easing.type: Easing.InOutCubic } }
-        Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-
-        // Lock icon inside the compact unhovered pill (or hovered when empty)
+        // Lock / Wi-Fi icon inside the compact pill when empty
         Text {
             id: lockIcon
             anchors.centerIn: parent
-            text: "\ue897"
+            text: view.wifiMode ? "\ue63e" : "\ue897"
             font.family: "Material Symbols Rounded"
             font.pixelSize: 19
             font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 24, "wght": 700 })
             color: view.authError ? "#f38ba8" : Colors.secondary
-            opacity: (!view.hasText && !view.hovered && !view.submitting) ? 1 : 0
-            scale: (!view.hasText && !view.hovered && !view.submitting) ? 1.0 : 0.7
+            opacity: (!view.hasText && !view.submitting) ? 1 : 0
+            scale: (!view.hasText && !view.submitting) ? 1.0 : 0.7
             Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
             Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
             Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        }
-
-        // Hint shown inside prompt bar when hovered & empty
-        Text {
-            anchors.centerIn: parent
-            text: view.authError ? "Wrong password" : (view.submitting ? "Authenticating..." : view.promptLabel)
-            color: view.authError ? "#f38ba8" : Colors.textMuted
-            font.family: "Rubik"
-            font.weight: Font.Medium
-            font.pixelSize: 14
-            opacity: (view.hovered && (!view.hasText || view.submitting)) ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
         }
 
         // Centered animated password dots (matches LockScreen.qml)
@@ -238,69 +339,6 @@ Item {
             Keys.onReturnPressed: view.submit()
             Keys.onEnterPressed: view.submit()
             Keys.onEscapePressed: view.cancel()
-        }
-    }
-
-    // Hover details below the password prompt: Material icon + bold polkit message
-    Item {
-        id: infoWrap
-        anchors.top: promptPill.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.topMargin: 8
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        anchors.bottomMargin: 12
-        opacity: view.hovered ? 1 : 0
-        visible: opacity > 0
-        scale: view.hovered ? 1.0 : 0.94
-        transformOrigin: Item.Top
-        transform: Translate {
-            y: view.hovered ? 0 : -10
-            Behavior on y { NumberAnimation { duration: view.hovered ? 280 : 100; easing.type: Easing.OutCubic } }
-        }
-
-        Behavior on opacity {
-            NumberAnimation { duration: view.hovered ? 220 : 80; easing.type: Easing.OutCubic }
-        }
-        Behavior on scale {
-            NumberAnimation { duration: view.hovered ? 280 : 100; easing.type: Easing.OutCubic }
-        }
-
-        Row {
-            anchors.fill: parent
-            spacing: 10
-
-            Rectangle {
-                width: 30
-                height: 30
-                radius: 15
-                color: Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.16)
-                anchors.verticalCenter: parent.verticalCenter
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "\ue897"
-                    font.family: "Material Symbols Rounded"
-                    font.pixelSize: 17
-                    font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 24, "wght": 700 })
-                    color: Colors.primary
-                }
-            }
-
-            Text {
-                width: parent.width - 42
-                anchors.verticalCenter: parent.verticalCenter
-                text: view.flow?.message ?? "Authentication required"
-                color: Colors.text
-                font.family: "Rubik"
-                font.weight: Font.Medium
-                font.pixelSize: 15
-                wrapMode: Text.WordWrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-            }
         }
     }
 }
