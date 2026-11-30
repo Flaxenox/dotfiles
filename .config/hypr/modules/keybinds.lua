@@ -25,6 +25,12 @@ hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd("quickshell ipc call power toggl
 hl.bind(mainMod .. " + SPACE",    hl.dsp.exec_cmd("quickshell ipc call launcher toggle"))
 hl.bind(mainMod .. " + CTRL + L", hl.dsp.exec_cmd("quickshell ipc call lockscreen lock"))
 hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd("quickshell ipc call lockscreen lock"), { locked = true })
+hl.bind(mainMod .. " + SHIFT + F", hl.dsp.exec_cmd("kura --new-window"))
+
+-- Screenshots (grim + slurp, saved to ~/Pictures/Screenshots)
+hl.bind("Print", hl.dsp.exec_cmd("quickshell ipc call screenshot region"))
+hl.bind("SHIFT + Print", hl.dsp.exec_cmd("quickshell ipc call screenshot full"))
+
 -- Move focus with mainMod + arrow keys
 hl.bind(mainMod .. " + left", hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))

@@ -1,4 +1,6 @@
 # Install paru First and then use paru to install all the packages from official repo and aur accordingly 
+hyprland
+kitty
 git
 github-cli
 neovim 
@@ -28,3 +30,5 @@ tuned
 tuned-ppd
 gpu-screen-recorder
 greetd
+grim
+slurp

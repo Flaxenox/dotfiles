@@ -23,11 +23,12 @@ Item {
     signal setRecordAudio(bool desktopAudio, bool micAudio)
     signal startRecording(bool desktopAudio, bool micAudio)
     signal stopRecording()
+    signal requestScreenshot(string mode)
 
     // "main" | "wifi" | "bluetooth" | "record"
     property string page: "main"
 
-    readonly property real cardW: 420
+    readonly property real cardW: 520
     readonly property real cardH: {
         if (view.page === "main")
             return 144
@@ -53,7 +54,7 @@ Item {
     }
 
     function moveSelection(delta: int): void {
-        view.selectedIndex = (view.selectedIndex + delta + 4) % 4
+        view.selectedIndex = (view.selectedIndex + delta + 5) % 5
     }
 
     function triggerTile(idx: int): void {
@@ -70,6 +71,8 @@ Item {
                 view.stopRecording()
             else
                 view.page = "record"
+        } else if (idx === 4) {
+            view.requestScreenshot("region")
         }
     }
 
@@ -293,7 +296,7 @@ Item {
         } else if (event.key === Qt.Key_L || event.key === Qt.Key_Tab) {
             view.moveSelection(1)
             event.accepted = true
-        } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_4) {
+        } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_5) {
             view.triggerTile(event.key - Qt.Key_1)
             event.accepted = true
         }
@@ -420,11 +423,12 @@ Item {
             height: 76
 
             readonly property real tileGap: 8
-            readonly property real tileW: (width - tileGap * 3) / 4
+            readonly property real tileW: (width - tileGap * 4) / 5
             readonly property real tileH: 76
             readonly property color selectedAccent: {
                 if (view.selectedIndex === 2) return "#fab387"
                 if (view.selectedIndex === 3) return "#f38ba8"
+                if (view.selectedIndex === 4) return "#a6e3a1"
                 return Colors.primary
             }
 
@@ -434,7 +438,7 @@ Item {
                 spacing: tileTrack.tileGap
 
                 Repeater {
-                    model: 4
+                    model: 5
 
                     delegate: Rectangle {
                         id: baseSlot
@@ -443,11 +447,13 @@ Item {
                             if (index === 0) return Networking.wifiEnabled
                             if (index === 1) return view.btAdapter?.enabled ?? false
                             if (index === 2) return view.nightLightEnabled
-                            return view.recordingActive
+                            if (index === 3) return view.recordingActive
+                            return false
                         }
                         readonly property color accent: {
                             if (index === 2) return "#fab387"
                             if (index === 3) return "#f38ba8"
+                            if (index === 4) return "#a6e3a1"
                             return Colors.primary
                         }
 
@@ -893,6 +899,79 @@ Item {
                             font.family: "Material Symbols Rounded"
                             font.pixelSize: 16
                             color: recArrowHover.hovered ? recordTile.accent : Colors.textMuted
+                        }
+                    }
+                }
+
+                // Tile 4: Screenshot (grim + slurp)
+                Item {
+                    id: shotTile
+                    readonly property bool selected: view.selectedIndex === 4
+                    readonly property color accent: "#a6e3a1"
+                    property real fillLevel: shotTile.selected ? 1.0 : 0.0
+                    Behavior on fillLevel { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+                    width: tileTrack.tileW
+                    height: tileTrack.tileH
+
+                    HoverHandler {
+                        onHoveredChanged: {
+                            if (hovered)
+                                view.selectedIndex = 4
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: view.triggerTile(4)
+                    }
+
+                    Item {
+                        anchors.fill: parent
+                        scale: shotTile.selected ? 1.05 : 1.0
+                        Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.leftMargin: 11
+                            anchors.topMargin: 10
+                            text: "\uf056"
+                            font.family: "Material Symbols Rounded"
+                            font.pixelSize: 19
+                            font.variableAxes: ({ "FILL": shotTile.fillLevel, "GRAD": 0, "opsz": 24, "wght": 600 })
+                            color: shotTile.selected ? shotTile.accent : Colors.secondary
+                            Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        }
+
+                        Column {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.leftMargin: 11
+                            anchors.rightMargin: 10
+                            anchors.bottomMargin: 9
+                            spacing: 1
+
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: "Screenshot"
+                                font.family: "Rubik"
+                                font.weight: shotTile.selected ? Font.Medium : Font.Normal
+                                font.pixelSize: 12
+                                color: shotTile.selected ? shotTile.accent : Colors.text
+                                Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: "Region · Grim"
+                                font.family: "Rubik"
+                                font.pixelSize: 10
+                                color: Colors.textMuted
+                            }
                         }
                     }
                 }
