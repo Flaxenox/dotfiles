@@ -13,10 +13,14 @@ Item {
     signal requestClose()
 
     property string activeThemePath: ""
+    property int selectedIndex: 0
     property real wheelAccum: 0
 
-    implicitWidth: 740
-    implicitHeight: 228
+    implicitWidth: 320
+    implicitHeight: {
+        const visibleRows = Math.max(1, Math.min(3, themeModel.count))
+        return 50 + visibleRows * 60 + Math.max(0, visibleRows - 1) * 6 + 42
+    }
 
     readonly property string themeStatePath:
         StandardPaths.writableLocation(StandardPaths.HomeLocation).toString().replace(/^file:\/\//, "")
@@ -44,8 +48,8 @@ Item {
     }
 
     readonly property var selectedThemeObj: {
-        if (themePathView.currentIndex >= 0 && themePathView.currentIndex < themeModel.count)
-            return themeModel.get(themePathView.currentIndex)
+        if (view.selectedIndex >= 0 && view.selectedIndex < themeModel.count)
+            return themeModel.get(view.selectedIndex)
         return null
     }
 
@@ -55,7 +59,7 @@ Item {
     }
 
     function focusList(): void {
-        themePathView.forceActiveFocus()
+        view.forceActiveFocus()
         themeStateProc.running = true
         view.refreshThemes()
     }
@@ -63,10 +67,12 @@ Item {
     function selectCurrentTheme(): void {
         for (let i = 0; i < themeModel.count; i++) {
             if (themeModel.get(i).path === view.activeThemePath) {
-                themePathView.currentIndex = i
+                view.selectedIndex = i
                 return
             }
         }
+        if (view.selectedIndex >= themeModel.count)
+            view.selectedIndex = Math.max(0, themeModel.count - 1)
     }
 
     function applyTheme(t): void {
@@ -87,7 +93,7 @@ Item {
     function applyIndex(idx: int): void {
         if (idx < 0 || idx >= themeModel.count)
             return
-        themePathView.currentIndex = idx
+        view.selectedIndex = idx
         view.applyTheme(themeModel.get(idx))
         view.requestClose()
     }
@@ -95,10 +101,24 @@ Item {
     function stepSelection(delta: int): void {
         if (themeModel.count === 0)
             return
-        if (delta > 0)
-            themePathView.incrementCurrentIndex()
-        else
-            themePathView.decrementCurrentIndex()
+        view.selectedIndex = (view.selectedIndex + delta + themeModel.count) % themeModel.count
+    }
+
+    Keys.onUpPressed: view.stepSelection(-1)
+    Keys.onDownPressed: view.stepSelection(1)
+    Keys.onLeftPressed: view.stepSelection(-1)
+    Keys.onRightPressed: view.stepSelection(1)
+    Keys.onEscapePressed: view.requestClose()
+    Keys.onReturnPressed: view.applyIndex(view.selectedIndex)
+    Keys.onEnterPressed: view.applyIndex(view.selectedIndex)
+    Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_K) {
+            view.stepSelection(-1)
+            event.accepted = true
+        } else if (event.key === Qt.Key_J || event.key === Qt.Key_Tab) {
+            view.stepSelection(1)
+            event.accepted = true
+        }
     }
 
     function handleWheel(wheel): void {
@@ -162,7 +182,7 @@ Item {
                     if (prevPath) {
                         for (let j = 0; j < themeModel.count; j++) {
                             if (themeModel.get(j).path === prevPath) {
-                                themePathView.currentIndex = j
+                                view.selectedIndex = j
                                 return
                             }
                         }
@@ -215,8 +235,10 @@ Item {
         }
 
         Text {
+            id: currentThemeLabel
+            width: Math.min(implicitWidth, 180)
+            elide: Text.ElideRight
             text: "Current · " + view.currentThemeObj.name
-                  + (view.currentThemeObj.wallName ? (" (" + view.currentThemeObj.wallName + ")") : "")
             font.family: "Gabarito"
             font.weight: Font.Bold
             font.pixelSize: 12
@@ -224,214 +246,232 @@ Item {
         }
     }
 
-    PathView {
-        id: themePathView
+    // Vertical track showing 3 themes at a time with Control Center-style sliding selector
+    Flickable {
+        id: themeScroll
         anchors.top: parent.top
-        anchors.topMargin: 46
+        anchors.topMargin: 50
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: footerRow.top
-        anchors.bottomMargin: 12
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
-
+        anchors.bottomMargin: 10
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
         clip: true
+        contentWidth: width
+        contentHeight: cardTrack.height
         interactive: false
-        model: themeModel
-        focus: view.active
-        cacheItemCount: 8
+        boundsBehavior: Flickable.StopAtBounds
 
-        readonly property real itemStep: 232
-        readonly property real span: Math.max(1, pathItemCount) * itemStep
-
-        pathItemCount: Math.max(1, Math.min(themeModel.count, 5))
-        preferredHighlightBegin: 0.5
-        preferredHighlightEnd: 0.5
-        highlightRangeMode: PathView.StrictlyEnforceRange
-        highlightMoveDuration: 300
-
-        path: Path {
-            startX: themePathView.width / 2 - themePathView.span / 2
-            startY: themePathView.height / 2 + 2
-            PathAttribute { name: "cardScale"; value: 0.88 }
-            PathAttribute { name: "cardOpacity"; value: 0.0 }
-
-            PathLine {
-                x: themePathView.width / 2 - themePathView.itemStep
-                y: themePathView.height / 2 + 2
-            }
-            PathAttribute { name: "cardScale"; value: 0.94 }
-            PathAttribute { name: "cardOpacity"; value: 0.72 }
-
-            PathLine {
-                x: themePathView.width / 2
-                y: themePathView.height / 2 - 2
-            }
-            PathAttribute { name: "cardScale"; value: 1.0 }
-            PathAttribute { name: "cardOpacity"; value: 1.0 }
-
-            PathLine {
-                x: themePathView.width / 2 + themePathView.itemStep
-                y: themePathView.height / 2 + 2
-            }
-            PathAttribute { name: "cardScale"; value: 0.94 }
-            PathAttribute { name: "cardOpacity"; value: 0.72 }
-
-            PathLine {
-                x: themePathView.width / 2 + themePathView.span / 2
-                y: themePathView.height / 2 + 2
-            }
-            PathAttribute { name: "cardScale"; value: 0.88 }
-            PathAttribute { name: "cardOpacity"; value: 0.0 }
+        readonly property real maxScroll: Math.max(0, cardTrack.height - height)
+        contentY: {
+            const selCenter = view.selectedIndex * (cardTrack.rowH + cardTrack.rowGap) + cardTrack.rowH / 2
+            return Math.max(0, Math.min(maxScroll, selCenter - height / 2))
         }
 
-        Keys.onLeftPressed: view.stepSelection(-1)
-        Keys.onRightPressed: view.stepSelection(1)
-        Keys.onEscapePressed: view.requestClose()
-        Keys.onReturnPressed: view.applyIndex(themePathView.currentIndex)
-        Keys.onEnterPressed: view.applyIndex(themePathView.currentIndex)
+        Behavior on contentY {
+            enabled: view.active
+            NumberAnimation { duration: 240; easing.type: Easing.InOutCubic }
+        }
 
-        delegate: Item {
-            id: themeCard
-            required property int index
-            required property string path
-            required property string wallName
-            required property string name
-            required property string bg
-            required property string surface
-            required property string surfaceAlt
-            required property string primary
-            required property string secondary
-            required property string tertiary
+        Item {
+            id: cardTrack
+            readonly property int count: Math.max(1, themeModel.count)
+            readonly property real rowGap: 6
+            readonly property real rowH: 60
+            width: themeScroll.width
+            height: count * rowH + Math.max(0, count - 1) * rowGap
 
-            readonly property bool isCurrent: view.activeThemePath === path
-            readonly property bool isSelected: themePathView.currentIndex === index
-
-            width: 224
-            height: themePathView.height
-            z: themeCard.isSelected ? 2 : 1
-            scale: PathView.cardScale
-            opacity: PathView.cardOpacity
-
-            ClippingRectangle {
+            Column {
                 anchors.fill: parent
-                anchors.margins: 2
-                radius: 16
-                color: themeCard.surface
-                border.color: themeCard.isSelected
-                              ? themeCard.primary
-                              : (themeCard.isCurrent ? Colors.secondary : Colors.border)
-                border.width: (themeCard.isCurrent || themeCard.isSelected) ? 2 : 1
-                Behavior on border.color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                spacing: cardTrack.rowGap
 
-                // Subtle top accent preview bar (mini dynamic-island aesthetic)
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.topMargin: 10
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: themeCard.isSelected ? 64 : 48
-                    height: 14
-                    radius: 7
-                    color: themeCard.bg
-                    border.width: 1
-                    border.color: Qt.rgba(Qt.color(themeCard.primary).r,
-                                          Qt.color(themeCard.primary).g,
-                                          Qt.color(themeCard.primary).b, 0.35)
-                    Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
+                Repeater {
+                    model: themeModel
 
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 22
-                        height: 4
-                        radius: 2
-                        color: themeCard.primary
-                    }
-                }
+                    delegate: Item {
+                        id: themeCard
+                        required property int index
+                        required property string path
+                        required property string wallName
+                        required property string name
+                        required property string bg
+                        required property string surface
+                        required property string surfaceAlt
+                        required property string primary
+                        required property string secondary
+                        required property string tertiary
 
-                // Active dot top-right if currently applied
-                Rectangle {
-                    visible: themeCard.isCurrent
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    anchors.margins: 10
-                    width: 8
-                    height: 8
-                    radius: 4
-                    color: themeCard.primary
-                }
+                        readonly property bool isCurrent: view.activeThemePath === path
+                        readonly property bool isSelected: view.selectedIndex === index
 
-                // Theme name + source wallpaper name + palette circles directly underneath
-                Column {
-                    anchors.centerIn: parent
-                    anchors.verticalCenterOffset: 8
-                    width: parent.width - 24
-                    spacing: 10
+                        width: cardTrack.width
+                        height: cardTrack.rowH
 
-                    Column {
-                        width: parent.width
-                        spacing: 2
+                        ClippingRectangle {
+                            id: cardBg
+                            anchors.fill: parent
+                            radius: 16
+                            color: themeCard.surface
+                            border.width: themeCard.isCurrent ? 1.5 : 1
+                            border.color: themeCard.isCurrent ? Colors.secondary : Colors.border
+                            Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-                        Text {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            text: themeCard.name
-                            font.family: "Gabarito"
-                            font.weight: Font.Bold
-                            font.pixelSize: 15
+                            // Preview tint of the wallpaper shown only when selected
+                            Image {
+                                anchors.fill: parent
+                                source: themeCard.path !== "" ? ("file://" + themeCard.path) : ""
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                sourceSize.width: 448
+                                sourceSize.height: 252
+                                opacity: themeCard.isSelected ? 0.42 : 0.0
+                                visible: opacity > 0
+                                Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                            }
+
+                            // Static scrim gradient so no gradient mesh rebuilds during transitions
+                            Rectangle {
+                                anchors.fill: parent
+                                gradient: Gradient {
+                                    GradientStop {
+                                        position: 0.0
+                                        color: Qt.rgba(Qt.color(themeCard.surface).r,
+                                                       Qt.color(themeCard.surface).g,
+                                                       Qt.color(themeCard.surface).b,
+                                                       0.44)
+                                    }
+                                    GradientStop {
+                                        position: 1.0
+                                        color: Qt.rgba(Qt.color(themeCard.bg).r,
+                                                       Qt.color(themeCard.bg).g,
+                                                       Qt.color(themeCard.bg).b,
+                                                       0.72)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Active dot top-right if currently applied
+                        Rectangle {
+                            visible: themeCard.isCurrent
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 10
+                            width: 6
+                            height: 6
+                            radius: 3
                             color: themeCard.primary
                         }
 
-                        Text {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            text: themeCard.wallName
-                            font.family: "Gabarito"
-                            font.weight: Font.Medium
-                            font.pixelSize: 11
-                            color: themeCard.secondary
-                            opacity: 0.78
-                        }
-                    }
+                        // Sibling content outside ClippingRectangle for zero extra clip pass.
+                        // Pure GPU Translate + scale with smooth InOutCubic timing.
+                        Item {
+                            id: cardContent
+                            anchors.fill: parent
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
 
-                    // Color circles underneath the theme name
-                    Row {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: 8
-                        scale: themeCard.isSelected ? 1.06 : 0.96
-                        Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
+                            Text {
+                                id: titleText
+                                y: Math.round((cardContent.height - height) / 2)
+                                text: themeCard.name
+                                font.family: "Gabarito"
+                                font.weight: Font.Bold
+                                font.pixelSize: 14
+                                color: themeCard.primary
+                                transformOrigin: Item.Center
+                                scale: themeCard.isSelected ? 1.02 : 0.94
 
-                        Repeater {
-                            model: [
-                                themeCard.bg,
-                                themeCard.surfaceAlt,
-                                themeCard.primary,
-                                themeCard.secondary,
-                                themeCard.tertiary
-                            ]
-                            delegate: Rectangle {
-                                required property string modelData
-                                width: 18
-                                height: 18
-                                radius: 9
-                                color: modelData
-                                border.width: 1
-                                border.color: Qt.rgba(1, 1, 1, 0.20)
+                                readonly property real targetX: themeCard.isSelected
+                                    ? (cardContent.width - width) / 2
+                                    : 0
+                                readonly property real targetY: themeCard.isSelected ? -12 : 0
+
+                                transform: Translate {
+                                    x: titleText.targetX
+                                    y: titleText.targetY
+                                    Behavior on x { NumberAnimation { duration: 260; easing.type: Easing.InOutCubic } }
+                                    Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.InOutCubic } }
+                                }
+                                Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.InOutCubic } }
                             }
+
+                            Row {
+                                id: swatchRow
+                                x: cardContent.width - width
+                                y: Math.round((cardContent.height - height) / 2)
+                                spacing: 7
+                                transformOrigin: Item.Center
+                                scale: themeCard.isSelected ? 1.0 : 0.84
+
+                                readonly property real targetX: themeCard.isSelected
+                                    ? -((cardContent.width - width) / 2)
+                                    : 0
+                                readonly property real targetY: themeCard.isSelected ? 12 : 0
+
+                                transform: Translate {
+                                    x: swatchRow.targetX
+                                    y: swatchRow.targetY
+                                    Behavior on x { NumberAnimation { duration: 260; easing.type: Easing.InOutCubic } }
+                                    Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.InOutCubic } }
+                                }
+                                Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.InOutCubic } }
+
+                                Repeater {
+                                    model: [
+                                        themeCard.bg,
+                                        themeCard.surfaceAlt,
+                                        themeCard.primary,
+                                        themeCard.secondary,
+                                        themeCard.tertiary
+                                    ]
+                                    delegate: Rectangle {
+                                        required property string modelData
+                                        width: 14
+                                        height: 14
+                                        radius: 7
+                                        color: modelData
+                                        border.width: 1
+                                        border.color: Qt.rgba(1, 1, 1, 0.24)
+                                    }
+                                }
+                            }
+                        }
+
+                        HoverHandler {
+                            onHoveredChanged: {
+                                if (hovered)
+                                    view.selectedIndex = themeCard.index
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: view.applyIndex(themeCard.index)
                         }
                     }
                 }
             }
 
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    if (themePathView.currentIndex === themeCard.index)
-                        view.applyIndex(themeCard.index)
-                    else
-                        themePathView.currentIndex = themeCard.index
-                }
+            // Smooth sliding selection highlight (exact ControlCenterView animation)
+            Rectangle {
+                id: selectionPill
+                visible: themeModel.count > 0
+                x: 0
+                y: view.selectedIndex * (cardTrack.rowH + cardTrack.rowGap)
+                width: cardTrack.width
+                height: cardTrack.rowH
+                radius: 16
+                readonly property color accent: view.selectedThemeObj?.primary ?? Colors.primary
+                color: Qt.rgba(accent.r, accent.g, accent.b, 0.16)
+                border.width: 1.5
+                border.color: Qt.rgba(accent.r, accent.g, accent.b, 0.72)
+
+                Behavior on y { enabled: view.active; NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 0.7 } }
+                Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
             }
         }
     }
@@ -448,11 +488,12 @@ Item {
 
         Text {
             anchors.left: parent.left
+            anchors.right: footerRight.left
+            anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, 260)
             elide: Text.ElideRight
             text: view.selectedThemeObj
-                  ? (view.selectedThemeObj.name + " · " + String(view.selectedThemeObj.primary).toUpperCase())
+                  ? ((view.selectedThemeObj.wallName || view.selectedThemeObj.name) + " · " + String(view.selectedThemeObj.primary).toUpperCase())
                   : "Loading themes..."
             font.family: "Gabarito"
             font.weight: Font.Bold
@@ -461,9 +502,10 @@ Item {
         }
 
         Text {
+            id: footerRight
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: "󰌑 Enter to Apply   " + (themeModel.count > 0 ? (themePathView.currentIndex + 1) + " / " + themeModel.count : "0 / 0")
+            text: "󰌑 Enter   " + (themeModel.count > 0 ? (view.selectedIndex + 1) + " / " + themeModel.count : "0 / 0")
             font.family: "Gabarito"
             font.weight: Font.Bold
             font.pixelSize: 12

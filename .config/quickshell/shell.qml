@@ -1,3 +1,4 @@
+//@ pragma Env QSG_RHI_BACKEND=vulkan
 pragma ComponentBehavior: Bound
 import Quickshell
 import "modules"
@@ -9,11 +10,13 @@ ShellRoot {
   Pill {
     id: pillBar
     visible: bootLock.desktopReady
-    wallpaperOpen: overlay.open || lockScreen.active
+    wallpaperOpen: overlay.pillHidden || lockScreen.active
     caffeineEnabled: overlay.caffeineEnabled
     nightLightEnabled: overlay.nightLightEnabled
     recordingActive: overlay.recordingActive
     recordElapsedSec: overlay.recordElapsedSec
+    appIconMap: overlay.appIconMap
+    hoverOverride: overlay.pillHoverOverride
     onToggleCaffeine: overlay.caffeineEnabled = !overlay.caffeineEnabled
     onToggleNightLight: overlay.toggleNightLight()
     onStopRecording: overlay.stopRecording()
@@ -25,6 +28,9 @@ ShellRoot {
     visible: bootLock.desktopReady
     pillHovered: pillBar.hovered
     pillIdleWidth: pillBar.idleWidth
+    pillWidth: pillBar.cardWidth
+    pillHeight: pillBar.cardHeight
+    pillRadius: pillBar.cardRadius
     onRequestLock: lockScreen.lock()
   }
   LockScreen {

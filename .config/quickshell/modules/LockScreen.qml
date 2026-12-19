@@ -305,7 +305,7 @@ PanelWindow {
         anchors.fill: parent
         sourceItem: scHost
         hideSource: true
-        live: true
+        live: lockPanel.capturing || lockPanel.active
         visible: false
     }
 

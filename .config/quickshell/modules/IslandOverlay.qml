@@ -13,7 +13,7 @@ import ".."
 PanelWindow {
   id: panel
 
-  // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
+  // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "resources" | "todo" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
   property string mode: "closed"
   property string lastMode: "closed"
   property bool pillHovered: false
@@ -26,14 +26,19 @@ PanelWindow {
   // Pointer tracking over the pill area while the overlay is covering it.
   property bool pillZoneHovered: false
   property bool pillCloseHover: false
+  property bool pillClosingHold: false
   readonly property bool pillHoverOverride: panel.open ? panel.pillZoneHovered : panel.pillCloseHover
+  readonly property bool pillHidden: panel.open || panel.pillClosingHold
+  readonly property real targetPillWidth: (panel.pillHovered || panel.pillCloseHover) ? panel.pillWidth : panel.pillIdleWidth
+  readonly property real targetPillHeight: (panel.pillHovered || panel.pillCloseHover) ? panel.pillHeight : 40
+  readonly property real targetPillRadius: (panel.pillHovered || panel.pillCloseHover) ? panel.pillRadius : 30
   property bool dndEnabled: false
   property bool caffeineEnabled: false
   property var appIconMap: ({})
   signal requestLock()
   readonly property bool open: panel.mode !== "closed"
   readonly property bool authOpen: panel.mode === "polkit" || panel.mode === "askpass" || panel.mode === "wifipass"
-  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.authOpen
+  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "todo" || panel.authOpen
   readonly property bool nonBlockingOpen: panel.mode === "notification" || panel.mode === "mediaToast" || panel.mode === "launchToast" || panel.mode === "osd"
 
   property var currentNotif: null
@@ -90,6 +95,65 @@ PanelWindow {
     mediaToastTimer.restart()
   }
 
+  function isBrowserPlayer(player): bool {
+    if (!player)
+      return false
+    const key = [
+      String(player.desktopEntry ?? ""),
+      String(player.identity ?? ""),
+      String(player.dbusName ?? "")
+    ].join(" ").toLowerCase()
+    return /\b(helium|chromium|chrome|firefox|librewolf|floorp|waterfox|zen|brave|vivaldi|opera|edge|epiphany|arc)\b/.test(key)
+  }
+
+  function isPlayerInForeground(player): bool {
+    if (!player)
+      return false
+    const top = Hyprland.activeToplevel
+    if (!top)
+      return false
+    const ipc = top.lastIpcObject ?? ({})
+    const winClasses = [
+      String(ipc["class"] ?? ""),
+      String(ipc["initialClass"] ?? ""),
+      String(top.wayland?.appId ?? "")
+    ].map(s => s.trim().toLowerCase()).filter(s => s.length > 0)
+    const winTitle = String(top.title ?? ipc["title"] ?? "").trim().toLowerCase().replace(/\s+/g, " ")
+
+    const entry = String(player.desktopEntry ?? "").trim().toLowerCase()
+    const ident = String(player.identity ?? "").trim().toLowerCase()
+    const bareEntry = entry.replace(/^.*\./, "")
+    const appTokens = [entry, bareEntry, ident].filter(s => s.length > 0)
+
+    let sameApp = false
+    for (let i = 0; i < winClasses.length; i++) {
+      const wc = winClasses[i]
+      for (let j = 0; j < appTokens.length; j++) {
+        const tok = appTokens[j]
+        if (wc === tok || wc.includes(tok) || tok.includes(wc)) {
+          sameApp = true
+          break
+        }
+      }
+      if (sameApp)
+        break
+    }
+
+    if (!sameApp)
+      return false
+
+    // For browsers, only suppress when the focused tab itself matches the playing media.
+    if (panel.isBrowserPlayer(player)) {
+      const track = String(player.trackTitle ?? "").trim().toLowerCase().replace(/\s+/g, " ")
+      if (track.length < 2 || winTitle.length === 0)
+        return false
+      return winTitle.includes(track)
+    }
+
+    // For dedicated media apps (mpv, spotify, vlc, etc.), suppress whenever focused.
+    return true
+  }
+
   function triggerMediaToast(): void {
     if (!panel.activePlayer || panel.liveTrackTitle.length === 0)
     return
@@ -97,6 +161,8 @@ PanelWindow {
     return
     panel.lastAnnouncedTrackKey = panel.liveTrackKey
     if (panel.pillHovered || panel.dndEnabled)
+    return
+    if (panel.isPlayerInForeground(panel.activePlayer))
     return
     panel.showMediaToastFor(panel.activePlayer, "", 2800)
   }
@@ -377,11 +443,17 @@ PanelWindow {
     // is still over its hover area, so the panel collapses back into the big
     // hovered pill instead of shrinking to idle first.
     if (panel.mode === "closed") {
-      panel.pillCloseHover = panel.pillZoneHovered
-      if (panel.pillCloseHover)
+      panel.pillCloseHover = pillZoneHover.hovered
+      if (panel.pillCloseHover) {
+        pillCloseHoverTimer.interval = 320
         pillCloseHoverTimer.restart()
+      }
+      panel.pillClosingHold = true
+      pillRevealTimer.restart()
     } else {
       pillCloseHoverTimer.stop()
+      pillRevealTimer.stop()
+      panel.pillClosingHold = false
       panel.pillCloseHover = false
     }
 
@@ -454,6 +526,22 @@ PanelWindow {
       resetTimer.stop()
       calendarView.resetToToday()
       Qt.callLater(() => calendarView.focusDefault())
+    } else if (panel.mode === "resources") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => resourceView.focusDefault())
+    } else if (panel.mode === "todo") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => todoView.focusDefault())
     } else if (panel.authOpen) {
       notifExpireTimer.stop()
       mediaToastTimer.stop()
@@ -622,11 +710,69 @@ PanelWindow {
     }
   }
 
+  onPillHoveredChanged: {
+    if (panel.pillHovered && panel.pillCloseHover) {
+      pillCloseHoverTimer.stop()
+      panel.pillCloseHover = false
+    }
+  }
+
+  Process {
+    id: cursorCheckProc
+    command: ["hyprctl", "cursorpos", "-j"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (!panel.pillCloseHover || panel.mode !== "closed")
+          return
+        if (panel.pillHovered) {
+          pillCloseHoverTimer.stop()
+          panel.pillCloseHover = false
+          return
+        }
+        try {
+          const pos = JSON.parse(text)
+          const mon = Hyprland.monitorFor(panel.screen)
+          const monX = mon?.x ?? 0
+          const monY = mon?.y ?? 0
+          const monW = panel.width > 0 ? panel.width : (panel.screen?.width ?? 1920)
+          const left = monX + (monW - 500) / 2
+          const right = left + 500
+          const top = monY + 8
+          const bottom = top + 100
+          if (pos.x >= left && pos.x <= right && pos.y >= top && pos.y <= bottom) {
+            pillCloseHoverTimer.interval = 180
+            pillCloseHoverTimer.restart()
+          } else {
+            panel.pillCloseHover = false
+          }
+        } catch (e) {
+          panel.pillCloseHover = false
+        }
+      }
+    }
+  }
+
   Timer {
     id: pillCloseHoverTimer
-    interval: 420
+    interval: 320
     repeat: false
-    onTriggered: panel.pillCloseHover = false
+    onTriggered: {
+      if (!panel.pillCloseHover || panel.mode !== "closed")
+        return
+      if (panel.pillHovered) {
+        panel.pillCloseHover = false
+        return
+      }
+      if (!cursorCheckProc.running)
+        cursorCheckProc.running = true
+    }
+  }
+
+  Timer {
+    id: pillRevealTimer
+    interval: 225
+    repeat: false
+    onTriggered: panel.pillClosingHold = false
   }
 
   mask: Region {
@@ -949,6 +1095,42 @@ PanelWindow {
   }
 
   IpcHandler {
+    target: "todo"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "todo" ? "closed" : "todo")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "todo"
+    }
+    function close(): void {
+      if (panel.mode === "todo")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
+    target: "resources"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "resources" ? "closed" : "resources")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "resources"
+    }
+    function close(): void {
+      if (panel.mode === "resources")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
     target: "calendar"
     function toggle(): void {
       panel.toggleCalendar()
@@ -981,6 +1163,22 @@ PanelWindow {
       themeView.handleWheel(wheel)
       else if (panel.mode === "calendar")
       calendarView.handleWheel(wheel)
+    }
+  }
+
+  // Passive hover tracker over the expanded pill area while any panel or toast is open,
+  // so the pill stays synced and closing over the pill morphs back to hovered state.
+  Item {
+    z: 10
+    anchors.top: parent.top
+    anchors.topMargin: 12
+    anchors.horizontalCenter: parent.horizontalCenter
+    width: 500
+    height: 100
+    HoverHandler {
+      id: pillZoneHover
+      enabled: panel.open
+      onHoveredChanged: panel.pillZoneHovered = hovered
     }
   }
 
@@ -1035,9 +1233,9 @@ PanelWindow {
     anchors.topMargin: 12
     anchors.horizontalCenter: parent.horizontalCenter
 
-    width: panel.pillWidth
-    height: panel.authOpen ? 40 : panel.pillHeight
-    radius: panel.pillRadius
+    width: panel.targetPillWidth
+    height: panel.authOpen ? 40 : panel.targetPillHeight
+    radius: panel.targetPillRadius
     opacity: 0
     clip: true
     color: "#1e2019"
@@ -1052,15 +1250,15 @@ PanelWindow {
 
     Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
     Behavior on width {
-      enabled: !card.morphing && (panel.authOpen || panel.nonBlockingOpen)
+      enabled: !card.morphing && (panel.authOpen || panel.nonBlockingOpen || panel.mode === "control")
       NumberAnimation {
-        duration: panel.mode === "osd" ? 280 : (panel.nonBlockingOpen ? 260 : 150)
-        easing.type: panel.mode === "osd" ? Easing.OutBack : (panel.nonBlockingOpen ? Easing.InOutCubic : Easing.OutQuint)
+        duration: panel.mode === "osd" ? 280 : ((panel.nonBlockingOpen || panel.mode === "control") ? 260 : 150)
+        easing.type: panel.mode === "osd" ? Easing.OutBack : ((panel.nonBlockingOpen || panel.mode === "control") ? Easing.InOutCubic : Easing.OutQuint)
         easing.overshoot: 0.75
       }
     }
     Behavior on height {
-      enabled: !card.morphing && (panel.nonBlockingOpen || panel.mode === "control")
+      enabled: !card.morphing && (panel.nonBlockingOpen || panel.mode === "control" || panel.mode === "todo")
       NumberAnimation { duration: 240; easing.type: Easing.InOutCubic }
     }
 
@@ -1090,8 +1288,8 @@ PanelWindow {
       State {
         name: "theme"
         PropertyChanges {
-          card.width: card.wallW
-          card.height: card.wallH
+          card.width: themeView.implicitWidth
+          card.height: themeView.implicitHeight
           card.radius: 24
           card.opacity: 1
           themeView.opacity: 1
@@ -1157,6 +1355,30 @@ PanelWindow {
           calendarView.opacity: 1
           calendarView.scale: 1.0
           calendarSlide.y: 0
+        }
+      },
+      State {
+        name: "resources"
+        PropertyChanges {
+          card.width: resourceView.cardW
+          card.height: resourceView.cardH
+          card.radius: 24
+          card.opacity: 1
+          resourceView.opacity: 1
+          resourceView.scale: 1.0
+          resourceSlide.y: 0
+        }
+      },
+      State {
+        name: "todo"
+        PropertyChanges {
+          card.width: todoView.cardW
+          card.height: todoView.cardH
+          card.radius: 24
+          card.opacity: 1
+          todoView.opacity: 1
+          todoView.scale: 1.0
+          todoSlide.y: 0
         }
       },
       State {
@@ -1512,19 +1734,19 @@ PanelWindow {
               PauseAnimation { duration: 55 }
               ParallelAnimation {
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "opacity"
                   duration: 230
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "scale"
                   duration: 290
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
                   property: "y"
                   duration: 290
                   easing.type: Easing.OutCubic
@@ -1542,19 +1764,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 70
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 90
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 90
               easing.type: Easing.OutCubic
@@ -1589,19 +1811,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 180
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 240
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 240
               easing.type: Easing.OutCubic
@@ -1640,8 +1862,8 @@ PanelWindow {
     ThemeView {
       id: themeView
       active: panel.mode === "theme"
-      width: card.wallW
-      height: card.wallH
+      width: themeView.implicitWidth
+      height: themeView.implicitHeight
       anchors.top: parent.top
       anchors.horizontalCenter: parent.horizontalCenter
       opacity: 0
@@ -1680,7 +1902,7 @@ PanelWindow {
       recordElapsedSec: panel.recordElapsedSec
       recordDesktopAudio: panel.recordDesktopAudio
       recordMicAudio: panel.recordMicAudio
-      width: controlView.cardW
+      width: card.width
       height: card.height
       anchors.top: parent.top
       anchors.horizontalCenter: parent.horizontalCenter
@@ -1751,6 +1973,34 @@ PanelWindow {
       visible: opacity > 0
       scale: 0.94
       transform: Translate { id: calendarSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+    }
+
+    ResourceView {
+      id: resourceView
+      active: panel.mode === "resources"
+      width: resourceView.cardW
+      height: resourceView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: resourceSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+    }
+
+    TodoView {
+      id: todoView
+      active: panel.mode === "todo"
+      width: todoView.cardW
+      height: card.height
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: todoSlide; y: 10 }
       onRequestClose: panel.mode = "closed"
     }
 

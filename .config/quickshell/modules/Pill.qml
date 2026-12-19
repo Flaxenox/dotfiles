@@ -1,7 +1,9 @@
 import ".."
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Services.UPower
+import Quickshell.Wayland
 PanelWindow {
   id: pillPanel
   property bool wallpaperOpen: false
@@ -9,6 +11,76 @@ PanelWindow {
   property bool nightLightEnabled: false
   property bool recordingActive: false
   property int recordElapsedSec: 0
+  property var appIconMap: ({})
+  readonly property var activeWorkspace: Hyprland.monitorFor(pillPanel.screen)?.activeWorkspace ?? Hyprland.focusedWorkspace
+  readonly property bool fullscreenHidden: pillPanel.activeWorkspace?.hasFullscreen ?? false
+  readonly property int wsId: pillPanel.activeWorkspace?.id ?? -1
+  property int lastWsId: -1
+  property bool lastFs: false
+  property bool fsSyncQueued: false
+  property real fsOpacity: 1.0
+  property real fsY: 0.0
+  property real fsScale: 1.0
+
+  Component.onCompleted: {
+    const curFs = pillPanel.fullscreenHidden
+    pillPanel.lastWsId = pillPanel.wsId
+    pillPanel.lastFs = curFs
+    pillPanel.fsY = curFs ? -56 : 0
+    pillPanel.fsScale = curFs ? 0.86 : 1.0
+    pillPanel.fsOpacity = curFs ? 0 : 1
+  }
+
+  ParallelAnimation {
+    id: fsHideAnim
+    NumberAnimation { target: pillPanel; property: "fsY"; to: -56; duration: 520; easing.type: Easing.InOutCubic }
+    NumberAnimation { target: pillPanel; property: "fsScale"; to: 0.86; duration: 520; easing.type: Easing.InOutCubic }
+    NumberAnimation { target: pillPanel; property: "fsOpacity"; to: 0; duration: 500; easing.type: Easing.InCubic }
+  }
+
+  ParallelAnimation {
+    id: fsShowAnim
+    NumberAnimation { target: pillPanel; property: "fsY"; to: 0; duration: 380; easing.type: Easing.OutQuint }
+    NumberAnimation { target: pillPanel; property: "fsScale"; to: 1.0; duration: 380; easing.type: Easing.OutQuint }
+    NumberAnimation { target: pillPanel; property: "fsOpacity"; to: 1; duration: 300; easing.type: Easing.OutCubic }
+  }
+
+  function queueFsSync(): void {
+    if (pillPanel.fsSyncQueued)
+      return
+    pillPanel.fsSyncQueued = true
+    Qt.callLater(() => {
+      pillPanel.fsSyncQueued = false
+      pillPanel.syncFullscreenState()
+    })
+  }
+
+  function syncFullscreenState(): void {
+    const curWs = pillPanel.wsId
+    const curFs = pillPanel.fullscreenHidden
+    const switchedWs = pillPanel.lastWsId > 0 && curWs !== pillPanel.lastWsId
+    const fsChanged = curFs !== pillPanel.lastFs
+    pillPanel.lastWsId = curWs
+    pillPanel.lastFs = curFs
+    if (!fsChanged)
+      return
+    fsHideAnim.stop()
+    fsShowAnim.stop()
+    if (switchedWs) {
+      // Workspace switch: snap immediately so the pill is just there without popping out of anywhere.
+      pillPanel.fsY = curFs ? -56 : 0
+      pillPanel.fsScale = curFs ? 0.86 : 1.0
+      pillPanel.fsOpacity = curFs ? 0 : 1
+    } else if (curFs) {
+      fsHideAnim.restart()
+    } else {
+      fsShowAnim.restart()
+    }
+  }
+
+  onFullscreenHiddenChanged: pillPanel.queueFsSync()
+  onWsIdChanged: pillPanel.queueFsSync()
+
   readonly property real idleWidth: pill.idleWidth
   signal toggleCaffeine()
   signal toggleNightLight()
@@ -19,12 +91,15 @@ PanelWindow {
   // Force the pill to stay expanded while the overlay is covering it (so the
   // panel can hand back to the hovered pill without shrinking first).
   property bool hoverOverride: false
-  readonly property bool expanded: hover.hovered || pillPanel.hoverOverride
+  readonly property bool expanded: (hover.hovered || pillPanel.hoverOverride) && !pillPanel.fullscreenHidden
   // Live geometry of the pill card, used by IslandOverlay to morph from/into
   // exactly what is currently on screen (including mid-animation sizes).
   readonly property real cardWidth: pill.width
   readonly property real cardHeight: pill.height
   readonly property real cardRadius: pill.radius
+  // Keep Pill on Overlay so Hyprland doesn't abruptly hide it before a
+  // fullscreen window's transition finishes; QML fades/slides it out smoothly.
+  WlrLayershell.layer: WlrLayer.Overlay
   anchors { top: true }
   mask: Region { item: hoverHit }
   margins { top: -4 }
@@ -38,9 +113,20 @@ PanelWindow {
     anchors.top: parent.top
     anchors.topMargin: 12
     anchors.horizontalCenter: parent.horizontalCenter
-    width: pill.width
-    height: pill.height
+    width: (pillPanel.fullscreenHidden || pillPanel.wallpaperOpen) ? 0 : pill.width
+    height: (pillPanel.fullscreenHidden || pillPanel.wallpaperOpen) ? 0 : pill.height
   }
+
+  Item {
+    id: pillContainer
+    anchors.fill: parent
+    opacity: pillPanel.fsOpacity
+    visible: opacity > 0
+    scale: pillPanel.fsScale
+    transformOrigin: Item.Top
+    transform: Translate {
+      y: pillPanel.fsY
+    }
 
   CardShadow {
     target: pill
@@ -63,7 +149,7 @@ PanelWindow {
     Behavior on idleWidth { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     clip: true
     opacity: pillPanel.wallpaperOpen ? 0 : 1
-    Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 180; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 60; easing.type: Easing.OutCubic } }
     anchors.top: parent.top
     anchors.topMargin: 12
     anchors.horizontalCenter: parent.horizontalCenter
@@ -522,6 +608,7 @@ PanelWindow {
       }
       Media {
         id: mediaBar
+        appIconMap: pillPanel.appIconMap
         anchors.right: parent.right
         anchors.rightMargin: 22
         anchors.verticalCenter: parent.verticalCenter
@@ -532,5 +619,6 @@ PanelWindow {
         transform: Translate { id: mediaSlide; x: -16; y: 10 }
       }
     }
+  }
   }
  }

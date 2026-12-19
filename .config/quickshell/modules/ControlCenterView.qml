@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Bluetooth
+import Quickshell.Io
 import Quickshell.Networking
 import ".."
 
@@ -28,7 +29,9 @@ Item {
     // "main" | "wifi" | "bluetooth" | "record"
     property string page: "main"
 
-    readonly property real cardW: 520
+    readonly property real mainW: 520
+    readonly property real subW: 420
+    readonly property real cardW: (view.page === "wifi" || view.page === "bluetooth") ? view.subW : view.mainW
     readonly property real cardH: {
         if (view.page === "main")
             return 144
@@ -38,7 +41,7 @@ Item {
             const headerH = 14 + 28 + 10
             const listH = !Networking.wifiEnabled
                           ? 44
-                          : (view.sortedWifiNetworks.length > 0 ? view.sortedWifiNetworks.length * 46 - 4 : 44)
+                          : Math.max(44, wifiContentCol.implicitHeight)
             return Math.min(Math.max(124, headerH + listH + 14), 380)
         }
         // "bluetooth"
@@ -96,6 +99,79 @@ Item {
         return null
     }
 
+    property string pendingNetName: ""
+    property string pendingAction: "" // "connect" | "disconnect" | ""
+
+    Timer {
+        id: wifiPendingTimer
+        interval: 8000
+        repeat: false
+        onTriggered: {
+            view.pendingNetName = ""
+            view.pendingAction = ""
+        }
+    }
+
+    function beginWifiAction(net, action: string): void {
+        if (!net)
+            return
+        view.pendingNetName = net.name
+        view.pendingAction = action
+        wifiPendingTimer.restart()
+        if (action === "disconnect")
+            net.disconnect()
+        else
+            net.connect()
+    }
+
+    onConnectedWifiChanged: {
+        if (view.pendingAction === "connect" && view.connectedWifi && view.connectedWifi.name === view.pendingNetName) {
+            view.pendingNetName = ""
+            view.pendingAction = ""
+            wifiPendingTimer.stop()
+        } else if (view.pendingAction === "disconnect" && !view.connectedWifi) {
+            view.pendingNetName = ""
+            view.pendingAction = ""
+            wifiPendingTimer.stop()
+        }
+    }
+
+    readonly property var connectingWifi: {
+        if (!view.wifiDevice)
+            return null
+        const nets = view.wifiDevice.networks.values ?? []
+        for (let i = 0; i < nets.length; i++) {
+            const n = nets[i]
+            if (n && (n.state === ConnectionState.Connecting || (n.stateChanging && !n.connected)))
+                return n
+        }
+        return null
+    }
+
+    readonly property var disconnectingWifi: {
+        if (!view.wifiDevice)
+            return null
+        const nets = view.wifiDevice.networks.values ?? []
+        for (let i = 0; i < nets.length; i++) {
+            const n = nets[i]
+            if (n && (n.state === ConnectionState.Disconnecting || (n.stateChanging && n.connected)))
+                return n
+        }
+        return null
+    }
+
+    readonly property bool wifiIsConnecting: Networking.wifiEnabled && (
+        view.connectingWifi !== null
+        || (view.wifiDevice?.state === ConnectionState.Connecting)
+        || (view.pendingAction === "connect" && (!view.connectedWifi || view.connectedWifi.name !== view.pendingNetName))
+    )
+
+    readonly property bool wifiIsDisconnecting: Networking.wifiEnabled && (
+        view.disconnectingWifi !== null
+        || (view.wifiDevice?.state === ConnectionState.Disconnecting)
+        || (view.pendingAction === "disconnect" && view.connectedWifi !== null)
+    )
+
     readonly property var sortedWifiNetworks: {
         if (!view.wifiDevice || !Networking.wifiEnabled)
             return []
@@ -106,16 +182,42 @@ Item {
             if (!n || !n.name || n.name.trim() === "")
                 continue
             const prev = byName[n.name]
-            if (!prev || n.connected || (n.signalStrength > prev.signalStrength && !prev.connected))
+            if (!prev || n.connected || n.state === ConnectionState.Connecting
+                || (n.signalStrength > prev.signalStrength && !prev.connected && prev.state !== ConnectionState.Connecting))
                 byName[n.name] = n
         }
         const arr = Object.values(byName)
         arr.sort((a, b) => {
             if (a.connected !== b.connected) return a.connected ? -1 : 1
+            const aConn = a.state === ConnectionState.Connecting
+            const bConn = b.state === ConnectionState.Connecting
+            if (aConn !== bConn) return aConn ? -1 : 1
             if (a.known !== b.known) return a.known ? -1 : 1
             return b.signalStrength - a.signalStrength
         })
         return arr
+    }
+
+    readonly property var savedWifiNetworks: {
+        const list = view.sortedWifiNetworks
+        const out = []
+        for (let i = 0; i < list.length; i++) {
+            const n = list[i]
+            if (n && (n.connected || n.known))
+                out.push(n)
+        }
+        return out
+    }
+
+    readonly property var availableWifiNetworks: {
+        const list = view.sortedWifiNetworks
+        const out = []
+        for (let i = 0; i < list.length; i++) {
+            const n = list[i]
+            if (n && !n.connected && !n.known)
+                out.push(n)
+        }
+        return out
     }
 
     readonly property BluetoothAdapter btAdapter: Bluetooth.defaultAdapter
@@ -155,17 +257,36 @@ Item {
 
     readonly property var btDevicesList: btPairedDevices.concat(btScannedDevices)
 
+    readonly property bool wifiScanning: view.active && view.page === "wifi" && Networking.wifiEnabled
+                                         && ((view.wifiDevice?.scannerEnabled ?? false) || wifiRescanProc.running)
+
+    Process {
+        id: wifiRescanProc
+        command: ["nmcli", "device", "wifi", "rescan"]
+    }
+
+    function requestWifiScan(): void {
+        if (!view.wifiDevice || !Networking.wifiEnabled)
+            return
+        if (!view.wifiDevice.scannerEnabled)
+            view.wifiDevice.scannerEnabled = true
+        if (!wifiRescanProc.running)
+            wifiRescanProc.running = true
+    }
+
     function syncWifiScan(): void {
         if (!view.wifiDevice)
             return
-        const wantScan = view.active && view.page === "wifi" && Networking.wifiEnabled
+        const wantScan = view.active && Networking.wifiEnabled
         if (view.wifiDevice.scannerEnabled !== wantScan)
             view.wifiDevice.scannerEnabled = wantScan
+        if (wantScan)
+            view.requestWifiScan()
     }
 
     Timer {
         id: wifiReassertTimer
-        interval: 400
+        interval: 600
         repeat: false
         onTriggered: view.syncWifiScan()
     }
@@ -175,35 +296,93 @@ Item {
         interval: 6000
         repeat: true
         running: view.active && view.page === "wifi" && Networking.wifiEnabled
-        onTriggered: {
-            if (!view.wifiDevice)
-                return
-            view.wifiDevice.scannerEnabled = false
-            Qt.callLater(() => view.syncWifiScan())
-        }
+        onTriggered: view.requestWifiScan()
     }
 
     Connections {
         target: Networking
         function onWifiEnabledChanged(): void {
             view.syncWifiScan()
+            if (view.active && Networking.wifiEnabled)
+                wifiReassertTimer.restart()
         }
     }
 
     Connections {
         target: view.wifiDevice
         function onScannerEnabledChanged(): void {
-            if (view.active && view.page === "wifi" && Networking.wifiEnabled && !view.wifiDevice.scannerEnabled)
+            if (view.active && Networking.wifiEnabled && !view.wifiDevice.scannerEnabled)
                 wifiReassertTimer.restart()
         }
     }
 
     onWifiDeviceChanged: view.syncWifiScan()
 
+    property string pendingBtAddr: ""
+    property string pendingBtAction: "" // "connect" | "disconnect" | ""
+
+    Timer {
+        id: btPendingTimer
+        interval: 8000
+        repeat: false
+        onTriggered: {
+            view.pendingBtAddr = ""
+            view.pendingBtAction = ""
+            view.syncBtDiscovery()
+        }
+    }
+
+    function connectBtDevice(d): void {
+        if (!d)
+            return
+        if (!d.trusted)
+            d.trusted = true
+        view.pendingBtAddr = String(d.address ?? "")
+        view.pendingBtAction = "connect"
+        btPendingTimer.restart()
+        btKeepScanTimer.stop()
+        if (view.btAdapter && view.btAdapter.discovering)
+            view.btAdapter.discovering = false
+        Qt.callLater(() => {
+            if (d)
+                d.connect()
+        })
+    }
+
+    function disconnectBtDevice(d): void {
+        if (!d)
+            return
+        view.pendingBtAddr = String(d.address ?? "")
+        view.pendingBtAction = "disconnect"
+        btPendingTimer.restart()
+        d.disconnect()
+    }
+
+    function pairBtDevice(d): void {
+        if (!d)
+            return
+        if (view.btAdapter) {
+            if (!view.btAdapter.pairable)
+                view.btAdapter.pairable = true
+            if (view.btAdapter.discovering)
+                view.btAdapter.discovering = false
+        }
+        if (!d.trusted)
+            d.trusted = true
+        btKeepScanTimer.stop()
+        Qt.callLater(() => {
+            if (d)
+                d.pair()
+        })
+    }
+
     function syncBtDiscovery(): void {
         if (!view.btAdapter)
             return
-        const wantScan = view.active && view.page === "bluetooth" && view.btAdapter.enabled
+        const onBtPage = view.active && view.page === "bluetooth" && view.btAdapter.enabled
+        if (onBtPage && !view.btAdapter.pairable)
+            view.btAdapter.pairable = true
+        const wantScan = onBtPage && view.pendingBtAction !== "connect"
         if (wantScan) {
             if (!view.btAdapter.discovering)
                 view.btAdapter.discovering = true
@@ -227,7 +406,8 @@ Item {
             view.syncBtDiscovery()
         }
         function onDiscoveringChanged(): void {
-            if (view.active && view.page === "bluetooth" && view.btAdapter?.enabled && !view.btAdapter.discovering)
+            if (view.active && view.page === "bluetooth" && view.btAdapter?.enabled
+                && view.pendingBtAction !== "connect" && !view.btAdapter.discovering)
                 btKeepScanTimer.restart()
         }
     }
@@ -314,12 +494,15 @@ Item {
     // Main Control Center Page
     Item {
         id: mainPage
-        anchors.fill: parent
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: view.mainW
         opacity: view.page === "main" ? 1 : 0
         visible: opacity > 0
         scale: view.page === "main" ? 1.0 : 0.96
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: view.page === "main" ? 220 : 140; easing.type: Easing.OutCubic } }
+        Behavior on scale   { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
 
         // Header
         Item {
@@ -525,6 +708,7 @@ Item {
                         Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
                         Text {
+                            id: wifiTileIcon
                             anchors.left: parent.left
                             anchors.top: parent.top
                             anchors.leftMargin: 11
@@ -535,6 +719,14 @@ Item {
                             font.variableAxes: ({ "FILL": wifiTile.fillLevel, "GRAD": 0, "opsz": 24, "wght": 600 })
                             color: (wifiTile.isOn || wifiTile.selected) ? Colors.primary : Colors.secondary
                             Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                            SequentialAnimation on opacity {
+                                running: view.wifiIsConnecting || view.wifiIsDisconnecting
+                                loops: Animation.Infinite
+                                onRunningChanged: { if (!running) wifiTileIcon.opacity = 1.0 }
+                                NumberAnimation { from: 1.0; to: 0.35; duration: 500; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 0.35; to: 1.0; duration: 500; easing.type: Easing.InOutSine }
+                            }
                         }
 
                         Column {
@@ -559,12 +751,21 @@ Item {
                             Text {
                                 width: parent.width
                                 elide: Text.ElideRight
-                                text: !wifiTile.isOn
-                                      ? "Off"
-                                      : (view.connectedWifi ? view.connectedWifi.name : "Disconnected")
+                                text: {
+                                    if (!wifiTile.isOn)
+                                        return "Off"
+                                    if (view.wifiIsDisconnecting)
+                                        return "Disconnecting..."
+                                    if (view.wifiIsConnecting) {
+                                        const targetName = view.connectingWifi?.name
+                                            || (view.pendingAction === "connect" ? view.pendingNetName : "")
+                                        return targetName !== "" ? ("Connecting · " + targetName) : "Connecting..."
+                                    }
+                                    return view.connectedWifi ? view.connectedWifi.name : "Disconnected"
+                                }
                                 font.family: "Rubik"
                                 font.pixelSize: 10
-                                color: wifiTile.isOn ? Colors.secondary : Colors.textMuted
+                                color: (view.wifiIsConnecting || wifiTile.isOn) ? Colors.secondary : Colors.textMuted
                             }
                         }
                     }
@@ -982,12 +1183,15 @@ Item {
     // Sub-page: Wi-Fi Networks
     Item {
         id: wifiPage
-        anchors.fill: parent
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: view.subW
         opacity: view.page === "wifi" ? 1 : 0
         visible: opacity > 0
         scale: view.page === "wifi" ? 1.0 : 0.96
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: view.page === "wifi" ? 220 : 140; easing.type: Easing.OutCubic } }
+        Behavior on scale   { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
 
         Item {
             id: wifiHeader
@@ -1032,6 +1236,25 @@ Item {
                     font.pixelSize: 16
                     color: Colors.secondary
                 }
+
+                Text {
+                    id: wifiHeaderStatus
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: view.wifiIsConnecting || view.wifiIsDisconnecting
+                    text: view.wifiIsDisconnecting ? "Disconnecting..." : "Connecting..."
+                    font.family: "Rubik"
+                    font.pixelSize: 11
+                    color: view.wifiIsDisconnecting ? Colors.textMuted : Colors.primary
+                    opacity: 0.9
+
+                    SequentialAnimation on opacity {
+                        running: view.active && view.page === "wifi" && (view.wifiIsConnecting || view.wifiIsDisconnecting)
+                        loops: Animation.Infinite
+                        onRunningChanged: { if (!running) wifiHeaderStatus.opacity = 0.9 }
+                        NumberAnimation { from: 1.0; to: 0.35; duration: 550; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: 0.35; to: 1.0; duration: 550; easing.type: Easing.InOutSine }
+                    }
+                }
             }
 
             Row {
@@ -1049,12 +1272,7 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (view.wifiDevice) {
-                                view.wifiDevice.scannerEnabled = false
-                                Qt.callLater(() => view.syncWifiScan())
-                            }
-                        }
+                        onClicked: view.requestWifiScan()
                     }
 
                     Rectangle {
@@ -1062,10 +1280,10 @@ Item {
                         width: 8
                         height: 8
                         radius: 4
-                        color: (view.wifiDevice?.scannerEnabled ?? false) ? Colors.primary : Colors.textMuted
+                        color: view.wifiScanning ? Colors.primary : Colors.textMuted
 
                         SequentialAnimation on opacity {
-                            running: view.active && view.page === "wifi" && Networking.wifiEnabled && (view.wifiDevice?.scannerEnabled ?? false)
+                            running: view.wifiScanning
                             loops: Animation.Infinite
                             NumberAnimation { from: 1.0; to: 0.2; duration: 600; easing.type: Easing.InOutSine }
                             NumberAnimation { from: 0.2; to: 1.0; duration: 600; easing.type: Easing.InOutSine }
@@ -1103,20 +1321,21 @@ Item {
             }
         }
 
-        // Wi-Fi empty / off message
+        // Wi-Fi off empty message
         Text {
-            visible: !Networking.wifiEnabled || view.sortedWifiNetworks.length === 0
+            visible: !Networking.wifiEnabled
             anchors.top: wifiHeader.bottom
             anchors.topMargin: 18
             anchors.horizontalCenter: parent.horizontalCenter
-            text: !Networking.wifiEnabled ? "Wi-Fi is turned off" : "Searching for networks..."
+            text: "Wi-Fi is turned off"
             font.family: "Rubik"
             font.pixelSize: 12
             color: Colors.textMuted
         }
 
-        ListView {
-            visible: Networking.wifiEnabled && view.sortedWifiNetworks.length > 0
+        Flickable {
+            id: wifiScroll
+            visible: Networking.wifiEnabled
             anchors.top: wifiHeader.bottom
             anchors.topMargin: 10
             anchors.left: parent.left
@@ -1126,74 +1345,292 @@ Item {
             anchors.rightMargin: 14
             anchors.bottomMargin: 12
             clip: true
-            spacing: 4
-            model: view.sortedWifiNetworks
+            contentWidth: width
+            contentHeight: wifiContentCol.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
 
-            delegate: Rectangle {
-                id: netRow
-                required property var modelData
-                width: ListView.view.width
-                height: 42
-                radius: 12
-                color: netRow.modelData.connected
-                       ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.14)
-                       : (netHover.hovered ? Colors.surfaceAlt : "transparent")
-                border.width: netRow.modelData.connected ? 1 : 0
-                border.color: Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.4)
+            Column {
+                id: wifiContentCol
+                width: wifiScroll.width
+                spacing: 4
 
-                HoverHandler { id: netHover }
+                // Section 1: Saved & Connected Networks
+                Text {
+                    visible: view.savedWifiNetworks.length > 0
+                    text: "SAVED (" + view.savedWifiNetworks.length + ")"
+                    leftPadding: 6
+                    topPadding: 2
+                    bottomPadding: 2
+                    font.family: "Gabarito"
+                    font.weight: Font.Bold
+                    font.pixelSize: 10
+                    font.letterSpacing: 0.8
+                    color: Colors.textMuted
+                }
 
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        const n = netRow.modelData
-                        if (n.connected) {
-                            n.disconnect()
-                        } else if (n.known || n.security === WifiSecurityType.Open) {
-                            n.connect()
-                        } else {
-                            view.requestWifiPassword(n)
+                Repeater {
+                    model: view.savedWifiNetworks
+
+                    delegate: Rectangle {
+                        id: savedNetRow
+                        required property var modelData
+                        readonly property bool isConnected: savedNetRow.modelData.connected
+                        readonly property bool isConnecting: savedNetRow.modelData.state === ConnectionState.Connecting
+                            || (savedNetRow.modelData.stateChanging && !savedNetRow.isConnected)
+                            || (view.pendingAction === "connect" && view.pendingNetName === savedNetRow.modelData.name && !savedNetRow.isConnected)
+                        readonly property bool isDisconnecting: savedNetRow.modelData.state === ConnectionState.Disconnecting
+                            || (savedNetRow.modelData.stateChanging && savedNetRow.isConnected)
+                            || (view.pendingAction === "disconnect" && view.pendingNetName === savedNetRow.modelData.name && savedNetRow.isConnected)
+                        readonly property bool isBusy: savedNetRow.isConnecting || savedNetRow.isDisconnecting
+
+                        width: wifiContentCol.width
+                        height: 42
+                        radius: 12
+                        color: savedNetRow.isConnected
+                               ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.14)
+                               : (savedNetRow.isConnecting
+                                   ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.10)
+                                   : (savedNetHover.hovered ? Colors.surfaceAlt : Qt.rgba(Colors.surfaceAlt.r, Colors.surfaceAlt.g, Colors.surfaceAlt.b, 0.45)))
+                        border.width: 1
+                        border.color: (savedNetRow.isConnected || savedNetRow.isConnecting)
+                                      ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, savedNetRow.isConnected ? 0.45 : 0.35)
+                                      : Colors.border
+                        Behavior on color { ColorAnimation { duration: 140 } }
+                        Behavior on border.color { ColorAnimation { duration: 140 } }
+
+                        HoverHandler { id: savedNetHover }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                const n = savedNetRow.modelData
+                                if (n.connected)
+                                    view.beginWifiAction(n, "disconnect")
+                                else
+                                    view.beginWifiAction(n, "connect")
+                            }
+                        }
+
+                        Text {
+                            id: savedNetIcon
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\ue63e"
+                            font.family: "Material Symbols Rounded"
+                            font.pixelSize: 18
+                            color: (savedNetRow.isConnected || savedNetRow.isConnecting) ? Colors.primary : Colors.secondary
+
+                            SequentialAnimation on opacity {
+                                running: savedNetRow.isBusy
+                                loops: Animation.Infinite
+                                onRunningChanged: { if (!running) savedNetIcon.opacity = 1.0 }
+                                NumberAnimation { from: 1.0; to: 0.3; duration: 500; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 0.3; to: 1.0; duration: 500; easing.type: Easing.InOutSine }
+                            }
+                        }
+
+                        Text {
+                            anchors.left: savedNetIcon.right
+                            anchors.leftMargin: 10
+                            anchors.right: savedNetStatus.left
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            elide: Text.ElideRight
+                            text: savedNetRow.modelData.name
+                            font.family: "Rubik"
+                            font.weight: (savedNetRow.isConnected || savedNetRow.isConnecting) ? Font.Medium : Font.Normal
+                            font.pixelSize: 13
+                            color: (savedNetRow.isConnected || savedNetRow.isConnecting) ? Colors.primary : Colors.text
+                        }
+
+                        Row {
+                            id: savedNetStatus
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+
+                            Rectangle {
+                                id: savedNetDot
+                                visible: savedNetRow.isBusy
+                                width: 6
+                                height: 6
+                                radius: 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: savedNetRow.isConnecting ? Colors.primary : Colors.textMuted
+
+                                SequentialAnimation on opacity {
+                                    running: savedNetRow.isBusy
+                                    loops: Animation.Infinite
+                                    onRunningChanged: { if (!running) savedNetDot.opacity = 1.0 }
+                                    NumberAnimation { from: 1.0; to: 0.2; duration: 480; easing.type: Easing.InOutSine }
+                                    NumberAnimation { from: 0.2; to: 1.0; duration: 480; easing.type: Easing.InOutSine }
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: savedNetRow.isDisconnecting
+                                      ? "Disconnecting..."
+                                      : (savedNetRow.isConnecting
+                                          ? "Connecting..."
+                                          : (savedNetRow.isConnected ? "Connected" : "Saved"))
+                                font.family: "Rubik"
+                                font.pixelSize: 11
+                                color: (savedNetRow.isConnected || savedNetRow.isConnecting) ? Colors.primary : Colors.textMuted
+                            }
                         }
                     }
                 }
 
+                // Spacer between Saved and Available sections
+                Item {
+                    width: 1
+                    height: 6
+                    visible: view.savedWifiNetworks.length > 0
+                }
+
+                // Section 2: Available Networks
                 Text {
-                    id: netIcon
-                    anchors.left: parent.left
-                    anchors.leftMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "\ue63e"
-                    font.family: "Material Symbols Rounded"
-                    font.pixelSize: 18
-                    color: netRow.modelData.connected ? Colors.primary : Colors.secondary
+                    text: "AVAILABLE" + (view.availableWifiNetworks.length > 0 ? (" (" + view.availableWifiNetworks.length + ")") : "")
+                    leftPadding: 6
+                    topPadding: 2
+                    bottomPadding: 2
+                    font.family: "Gabarito"
+                    font.weight: Font.Bold
+                    font.pixelSize: 10
+                    font.letterSpacing: 0.8
+                    color: Colors.textMuted
                 }
 
                 Text {
-                    anchors.left: netIcon.right
-                    anchors.leftMargin: 10
-                    anchors.right: netBadge.left
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    elide: Text.ElideRight
-                    text: netRow.modelData.name
+                    visible: view.availableWifiNetworks.length === 0
+                    width: wifiContentCol.width
+                    height: 36
+                    verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    text: view.wifiScanning ? "Searching for networks..." : "No nearby networks found"
                     font.family: "Rubik"
-                    font.weight: netRow.modelData.connected ? Font.Medium : Font.Normal
-                    font.pixelSize: 13
-                    color: netRow.modelData.connected ? Colors.primary : Colors.text
+                    font.pixelSize: 11
+                    color: Colors.textMuted
                 }
 
-                Text {
-                    id: netBadge
-                    anchors.right: parent.right
-                    anchors.rightMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: netRow.modelData.connected
-                          ? "\ue5ca"
-                          : (netRow.modelData.security !== WifiSecurityType.Open ? "\ue897" : "")
-                    font.family: "Material Symbols Rounded"
-                    font.pixelSize: 15
-                    color: netRow.modelData.connected ? Colors.primary : Colors.textMuted
+                Repeater {
+                    model: view.availableWifiNetworks
+
+                    delegate: Rectangle {
+                        id: availNetRow
+                        required property var modelData
+                        readonly property bool isConnecting: availNetRow.modelData.state === ConnectionState.Connecting
+                            || (availNetRow.modelData.stateChanging && !availNetRow.modelData.connected)
+                            || (view.pendingAction === "connect" && view.pendingNetName === availNetRow.modelData.name && !availNetRow.modelData.connected)
+
+                        width: wifiContentCol.width
+                        height: 42
+                        radius: 12
+                        color: availNetRow.isConnecting
+                               ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.10)
+                               : (availNetHover.hovered ? Colors.surfaceAlt : "transparent")
+                        border.width: 1
+                        border.color: availNetRow.isConnecting
+                                      ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.35)
+                                      : (availNetHover.hovered ? Colors.border : Qt.rgba(Colors.border.r, Colors.border.g, Colors.border.b, 0.4))
+                        Behavior on color { ColorAnimation { duration: 140 } }
+                        Behavior on border.color { ColorAnimation { duration: 140 } }
+
+                        HoverHandler { id: availNetHover }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                const n = availNetRow.modelData
+                                if (n.security === WifiSecurityType.Open)
+                                    view.beginWifiAction(n, "connect")
+                                else
+                                    view.requestWifiPassword(n)
+                            }
+                        }
+
+                        Text {
+                            id: availNetIcon
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\ue63e"
+                            font.family: "Material Symbols Rounded"
+                            font.pixelSize: 18
+                            color: (availNetRow.isConnecting || availNetHover.hovered) ? Colors.primary : Colors.textMuted
+
+                            SequentialAnimation on opacity {
+                                running: availNetRow.isConnecting
+                                loops: Animation.Infinite
+                                onRunningChanged: { if (!running) availNetIcon.opacity = 1.0 }
+                                NumberAnimation { from: 1.0; to: 0.3; duration: 500; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 0.3; to: 1.0; duration: 500; easing.type: Easing.InOutSine }
+                            }
+                        }
+
+                        Text {
+                            anchors.left: availNetIcon.right
+                            anchors.leftMargin: 10
+                            anchors.right: availNetBadge.left
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            elide: Text.ElideRight
+                            text: availNetRow.modelData.name
+                            font.family: "Rubik"
+                            font.weight: availNetRow.isConnecting ? Font.Medium : Font.Normal
+                            font.pixelSize: 13
+                            color: availNetRow.isConnecting ? Colors.primary : Colors.text
+                        }
+
+                        Row {
+                            id: availNetBadge
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+
+                            Rectangle {
+                                id: availNetDot
+                                visible: availNetRow.isConnecting
+                                width: 6
+                                height: 6
+                                radius: 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Colors.primary
+
+                                SequentialAnimation on opacity {
+                                    running: availNetRow.isConnecting
+                                    loops: Animation.Infinite
+                                    onRunningChanged: { if (!running) availNetDot.opacity = 1.0 }
+                                    NumberAnimation { from: 1.0; to: 0.2; duration: 480; easing.type: Easing.InOutSine }
+                                    NumberAnimation { from: 0.2; to: 1.0; duration: 480; easing.type: Easing.InOutSine }
+                                }
+                            }
+
+                            Text {
+                                visible: availNetRow.isConnecting
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Connecting..."
+                                font.family: "Rubik"
+                                font.pixelSize: 11
+                                color: Colors.primary
+                            }
+
+                            Text {
+                                visible: !availNetRow.isConnecting && availNetRow.modelData.security !== WifiSecurityType.Open
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "\ue897"
+                                font.family: "Material Symbols Rounded"
+                                font.pixelSize: 15
+                                color: Colors.textMuted
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1202,12 +1639,15 @@ Item {
     // Sub-page: Bluetooth Devices
     Item {
         id: btPage
-        anchors.fill: parent
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: view.subW
         opacity: view.page === "bluetooth" ? 1 : 0
         visible: opacity > 0
         scale: view.page === "bluetooth" ? 1.0 : 0.96
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: view.page === "bluetooth" ? 220 : 140; easing.type: Easing.OutCubic } }
+        Behavior on scale   { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
 
         Item {
             id: btHeader
@@ -1374,17 +1814,39 @@ Item {
                     delegate: Rectangle {
                         id: pairedRow
                         required property var modelData
+                        readonly property bool isConnected: pairedRow.modelData.connected
+                        readonly property bool isConnecting: pairedRow.modelData.state === BluetoothDeviceState.Connecting
+                            || (view.pendingBtAction === "connect" && view.pendingBtAddr === String(pairedRow.modelData.address ?? "") && !pairedRow.isConnected)
+                        readonly property bool isDisconnecting: pairedRow.modelData.state === BluetoothDeviceState.Disconnecting
+                            || (view.pendingBtAction === "disconnect" && view.pendingBtAddr === String(pairedRow.modelData.address ?? "") && pairedRow.isConnected)
+                        readonly property bool isBusy: pairedRow.isConnecting || pairedRow.isDisconnecting
+
+                        onIsConnectedChanged: {
+                            if (view.pendingBtAddr === String(pairedRow.modelData.address ?? "")) {
+                                if ((view.pendingBtAction === "connect" && pairedRow.isConnected)
+                                    || (view.pendingBtAction === "disconnect" && !pairedRow.isConnected)) {
+                                    view.pendingBtAddr = ""
+                                    view.pendingBtAction = ""
+                                    btPendingTimer.stop()
+                                    view.syncBtDiscovery()
+                                }
+                            }
+                        }
+
                         width: btContentCol.width
                         height: 42
                         radius: 12
-                        color: pairedRow.modelData.connected
+                        color: pairedRow.isConnected
                                ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.14)
-                               : (pairedHover.hovered ? Colors.surfaceAlt : Qt.rgba(Colors.surfaceAlt.r, Colors.surfaceAlt.g, Colors.surfaceAlt.b, 0.45))
+                               : (pairedRow.isConnecting
+                                   ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.10)
+                                   : (pairedHover.hovered ? Colors.surfaceAlt : Qt.rgba(Colors.surfaceAlt.r, Colors.surfaceAlt.g, Colors.surfaceAlt.b, 0.45)))
                         border.width: 1
-                        border.color: pairedRow.modelData.connected
-                                      ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.45)
+                        border.color: (pairedRow.isConnected || pairedRow.isConnecting)
+                                      ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, pairedRow.isConnected ? 0.45 : 0.35)
                                       : Colors.border
                         Behavior on color { ColorAnimation { duration: 140 } }
+                        Behavior on border.color { ColorAnimation { duration: 140 } }
 
                         HoverHandler { id: pairedHover }
 
@@ -1397,9 +1859,9 @@ Item {
                                 if (mouse.button === Qt.RightButton)
                                     d.forget()
                                 else if (d.connected)
-                                    d.disconnect()
+                                    view.disconnectBtDevice(d)
                                 else
-                                    d.connect()
+                                    view.connectBtDevice(d)
                             }
                         }
 
@@ -1411,8 +1873,16 @@ Item {
                             text: "\ue1a7"
                             font.family: "Material Symbols Rounded"
                             font.pixelSize: 18
-                            font.variableAxes: ({ "FILL": pairedRow.modelData.connected ? 1 : 0, "GRAD": 0, "opsz": 20, "wght": 600 })
-                            color: pairedRow.modelData.connected ? Colors.primary : Colors.secondary
+                            font.variableAxes: ({ "FILL": pairedRow.isConnected ? 1 : 0, "GRAD": 0, "opsz": 20, "wght": 600 })
+                            color: (pairedRow.isConnected || pairedRow.isConnecting) ? Colors.primary : Colors.secondary
+
+                            SequentialAnimation on opacity {
+                                running: pairedRow.isBusy
+                                loops: Animation.Infinite
+                                onRunningChanged: { if (!running) pairedIcon.opacity = 1.0 }
+                                NumberAnimation { from: 1.0; to: 0.3; duration: 500; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 0.3; to: 1.0; duration: 500; easing.type: Easing.InOutSine }
+                            }
                         }
 
                         Text {
@@ -1424,29 +1894,54 @@ Item {
                             elide: Text.ElideRight
                             text: pairedRow.modelData.name || pairedRow.modelData.deviceName || pairedRow.modelData.address
                             font.family: "Rubik"
-                            font.weight: pairedRow.modelData.connected ? Font.Medium : Font.Normal
+                            font.weight: (pairedRow.isConnected || pairedRow.isConnecting) ? Font.Medium : Font.Normal
                             font.pixelSize: 13
-                            color: pairedRow.modelData.connected ? Colors.primary : Colors.text
+                            color: (pairedRow.isConnected || pairedRow.isConnecting) ? Colors.primary : Colors.text
                         }
 
-                        Text {
+                        Row {
                             id: pairedStatusText
                             anchors.right: parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            text: {
-                                const d = pairedRow.modelData
-                                if (d.state === BluetoothDeviceState.Connecting)
-                                    return "Connecting..."
-                                if (d.connected && d.batteryAvailable) {
-                                    const b = d.battery > 1 ? Math.round(d.battery) : Math.round(d.battery * 100)
-                                    return "Connected · " + b + "%"
+                            spacing: 6
+
+                            Rectangle {
+                                id: pairedDot
+                                visible: pairedRow.isBusy
+                                width: 6
+                                height: 6
+                                radius: 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: pairedRow.isConnecting ? Colors.primary : Colors.textMuted
+
+                                SequentialAnimation on opacity {
+                                    running: pairedRow.isBusy
+                                    loops: Animation.Infinite
+                                    onRunningChanged: { if (!running) pairedDot.opacity = 1.0 }
+                                    NumberAnimation { from: 1.0; to: 0.2; duration: 480; easing.type: Easing.InOutSine }
+                                    NumberAnimation { from: 0.2; to: 1.0; duration: 480; easing.type: Easing.InOutSine }
                                 }
-                                return d.connected ? "Connected" : "Saved"
                             }
-                            font.family: "Rubik"
-                            font.pixelSize: 11
-                            color: pairedRow.modelData.connected ? Colors.primary : Colors.textMuted
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: {
+                                    const d = pairedRow.modelData
+                                    if (pairedRow.isDisconnecting)
+                                        return "Disconnecting..."
+                                    if (pairedRow.isConnecting)
+                                        return "Connecting..."
+                                    if (d.connected && d.batteryAvailable) {
+                                        const b = d.battery > 1 ? Math.round(d.battery) : Math.round(d.battery * 100)
+                                        return "Connected · " + b + "%"
+                                    }
+                                    return d.connected ? "Connected" : "Saved"
+                                }
+                                font.family: "Rubik"
+                                font.pixelSize: 11
+                                color: (pairedRow.isConnected || pairedRow.isConnecting) ? Colors.primary : Colors.textMuted
+                            }
                         }
                     }
                 }
@@ -1507,7 +2002,7 @@ Item {
                                 if (d.pairing)
                                     d.cancelPair()
                                 else
-                                    d.pair()
+                                    view.pairBtDevice(d)
                             }
                         }
 
@@ -1569,12 +2064,15 @@ Item {
     // Sub-page: Screen Recording Options (gpu-screen-recorder)
     Item {
         id: recordPage
-        anchors.fill: parent
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: view.mainW
         opacity: view.page === "record" ? 1 : 0
         visible: opacity > 0
         scale: view.page === "record" ? 1.0 : 0.96
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: view.page === "record" ? 220 : 140; easing.type: Easing.OutCubic } }
+        Behavior on scale   { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
 
         Item {
             id: recHeader

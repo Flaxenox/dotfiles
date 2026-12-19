@@ -34,10 +34,69 @@ Item {
         }
         return out
     }
-    readonly property bool hasActions: actionsList.length > 0
-    readonly property bool hasReply: view.notification?.hasInlineReply ?? false
-    readonly property real cardW: (view.hovered || view.hasActions || view.hasReply) ? 450 : 410
-    readonly property real cardH: Math.min(Math.max(62, contentCol.implicitHeight + 24), 290)
+    // Frozen plain-value snapshot so the notification keeps its text, icon, and
+    // geometry intact while fading out and morphing back into the pill.
+    property string snapSummary: ""
+    property string snapAppName: ""
+    property string snapBody: ""
+    property string snapImgSource: ""
+    property string snapAppIconName: ""
+    property bool snapCritical: false
+    property bool snapHasActions: false
+    property var snapActionTexts: []
+    property bool snapHasReply: false
+    property string snapReplyPlaceholder: ""
+    property real snapCardW: 410
+    property real snapCardH: 62
+
+    onNotificationChanged: {
+        const n = view.notification
+        if (!n)
+            return
+        const raw = n.actions ?? []
+        const acts = []
+        for (let i = 0; i < raw.length; i++) {
+            const t = String(raw[i]?.text ?? "").trim()
+            if (t.length > 0)
+                acts.push(t)
+        }
+        view.snapSummary = view.cleanText(n.summary)
+        view.snapAppName = String(n.appName ?? "")
+        view.snapBody = view.cleanText(n.body)
+        view.snapImgSource = String(n.image ?? "")
+        view.snapAppIconName = String(n.appIcon ?? "")
+        view.snapCritical = n.urgency === NotificationUrgency.Critical
+        view.snapHasActions = acts.length > 0
+        view.snapActionTexts = acts
+        view.snapHasReply = n.hasInlineReply ?? false
+        view.snapReplyPlaceholder = String(n.inlineReplyPlaceholder ?? "")
+        Qt.callLater(() => {
+            if (view.notification) {
+                view.snapCardW = view.liveCardW
+                view.snapCardH = view.liveCardH
+            }
+        })
+    }
+
+    readonly property bool liveHasActions: actionsList.length > 0
+    readonly property bool liveHasReply: view.notification?.hasInlineReply ?? false
+    readonly property real liveCardW: (view.hovered || view.liveHasActions || view.liveHasReply) ? 450 : 410
+    readonly property real liveCardH: Math.min(Math.max(62, contentCol.implicitHeight + 24), 290)
+    onLiveCardWChanged: { if (view.notification) view.snapCardW = view.liveCardW }
+    onLiveCardHChanged: { if (view.notification) view.snapCardH = view.liveCardH }
+
+    readonly property bool hasActions: view.notification ? view.liveHasActions : view.snapHasActions
+    readonly property bool hasReply: view.notification ? view.liveHasReply : view.snapHasReply
+    readonly property bool isCritical: view.notification ? (view.notification.urgency === NotificationUrgency.Critical) : view.snapCritical
+    readonly property string displaySummary: view.notification ? view.cleanText(view.notification.summary) : view.snapSummary
+    readonly property string displayAppName: view.notification ? String(view.notification.appName ?? "") : view.snapAppName
+    readonly property string displayBody: view.notification ? view.cleanText(view.notification.body) : view.snapBody
+    readonly property string displayImgSource: view.notification ? String(view.notification.image ?? "") : view.snapImgSource
+    readonly property string displayAppIconName: view.notification ? String(view.notification.appIcon ?? "") : view.snapAppIconName
+    readonly property string displayReplyPlaceholder: view.notification ? String(view.notification.inlineReplyPlaceholder ?? "") : view.snapReplyPlaceholder
+    readonly property var displayActionsModel: view.notification ? view.actionsList : view.snapActionTexts
+    readonly property real cardW: view.notification ? view.liveCardW : view.snapCardW
+    readonly property real cardH: view.notification ? view.liveCardH : view.snapCardH
 
     function cleanText(raw): string {
         return String(raw ?? "")
@@ -100,13 +159,13 @@ Item {
                 height: 34
                 radius: 17
                 anchors.top: parent.top
-                color: view.notification?.urgency === NotificationUrgency.Critical
+                color: view.isCritical
                        ? Qt.rgba(0.953, 0.545, 0.659, 0.16)
                        : Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.14)
                 clip: true
 
-                readonly property string imgSource: String(view.notification?.image ?? "")
-                readonly property string appIconName: String(view.notification?.appIcon ?? "")
+                readonly property string imgSource: view.displayImgSource
+                readonly property string appIconName: view.displayAppIconName
 
                 Image {
                     anchors.fill: parent
@@ -114,6 +173,8 @@ Item {
                     source: iconBox.imgSource
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
+                    sourceSize.width: 68
+                    sourceSize.height: 68
                 }
 
                 IconImage {
@@ -134,7 +195,7 @@ Item {
                     font.family: "Material Symbols Rounded"
                     font.pixelSize: 18
                     font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 24, "wght": 600 })
-                    color: view.notification?.urgency === NotificationUrgency.Critical
+                    color: view.isCritical
                            ? "#f38ba8"
                            : Colors.primary
                 }
@@ -155,10 +216,10 @@ Item {
                         id: summaryText
                         width: Math.min(implicitWidth, parent.width - metaRow.width - 6)
                         text: {
-                            const s = view.cleanText(view.notification?.summary)
+                            const s = view.displaySummary
                             if (s.length > 0)
                                 return s
-                            const a = view.cleanText(view.notification?.appName)
+                            const a = view.cleanText(view.displayAppName)
                             return a.length > 0 ? a : "Notification"
                         }
                         color: Colors.text
@@ -175,9 +236,9 @@ Item {
                         spacing: 5
 
                         Text {
-                            visible: String(view.notification?.appName ?? "").trim().length > 0
-                                     && String(view.notification?.summary ?? "").trim().length > 0
-                            text: String(view.notification?.appName ?? "")
+                            visible: view.displayAppName.trim().length > 0
+                                     && view.displaySummary.trim().length > 0
+                            text: view.displayAppName
                             color: Colors.textMuted
                             font.family: "Rubik"
                             font.weight: Font.Normal
@@ -208,8 +269,8 @@ Item {
 
                 Text {
                     width: parent.width
-                    visible: view.cleanText(view.notification?.body).length > 0
-                    text: view.cleanText(view.notification?.body)
+                    visible: view.displayBody.length > 0
+                    text: view.displayBody
                     color: Colors.textMuted
                     font.family: "Rubik"
                     font.weight: Font.Normal
@@ -230,7 +291,7 @@ Item {
             spacing: 6
 
             Repeater {
-                model: view.actionsList
+                model: view.displayActionsModel
                 delegate: Rectangle {
                     id: actionBtn
                     required property var modelData
@@ -251,14 +312,19 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: view.invokeAction(actionBtn.modelData)
+                        onClicked: {
+                            if (view.notification && typeof actionBtn.modelData === "object")
+                                view.invokeAction(actionBtn.modelData)
+                        }
                     }
 
                     Text {
                         id: actionLabel
                         anchors.centerIn: parent
                         width: Math.min(implicitWidth, actionBtn.width - 16)
-                        text: String(actionBtn.modelData?.text ?? "Action")
+                        text: typeof actionBtn.modelData === "string"
+                              ? actionBtn.modelData
+                              : String(actionBtn.modelData?.text ?? "Action")
                         color: actionHover.hovered ? Colors.primary : Colors.text
                         font.family: "Rubik"
                         font.weight: Font.Medium
@@ -284,7 +350,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left
                 anchors.leftMargin: 12
-                text: String(view.notification?.inlineReplyPlaceholder ?? "") || "Reply..."
+                text: view.displayReplyPlaceholder || "Reply..."
                 color: Colors.textMuted
                 font.family: "Rubik"
                 font.pixelSize: 13

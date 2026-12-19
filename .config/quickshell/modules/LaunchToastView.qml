@@ -85,7 +85,7 @@ Item {
             width: 18
             height: 18
             visible: view.resolvedIconSource !== "" && status === Image.Ready
-            asynchronous: false
+            asynchronous: true
             source: view.resolvedIconSource
         }
 

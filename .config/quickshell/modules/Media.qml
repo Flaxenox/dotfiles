@@ -11,6 +11,8 @@ Item {
     implicitWidth: 224
     implicitHeight: 58
 
+    property var appIconMap: ({})
+
     readonly property MprisPlayer activePlayer: {
         const list = Mpris.players.values ?? []
         for (let i = 0; i < list.length; i++) {
@@ -28,11 +30,38 @@ Item {
 
     readonly property bool hasMedia: root.activePlayer !== null
     readonly property string artUrl: root.activePlayer?.trackArtUrl ?? ""
-    readonly property string appIconName: {
+    readonly property string appIconSource: {
         const p = root.activePlayer
+        const map = root.appIconMap || ({})
+        const fallback = map["multimedia-player"] || Quickshell.iconPath("multimedia-player", true)
         if (!p)
-            return "multimedia-player"
-        return p.desktopEntry || (p.identity ? p.identity.toLowerCase() : "multimedia-player")
+            return fallback
+
+        const candidates = [p.desktopEntry, p.identity]
+        const entry = p.desktopEntry ? DesktopEntries.byId(p.desktopEntry) : null
+        if (entry && entry.icon)
+            candidates.unshift(entry.icon)
+
+        for (let i = 0; i < candidates.length; i++) {
+            const c = String(candidates[i] ?? "").trim()
+            if (!c)
+                continue
+            const bare = c.replace(/^.*\./, "").toLowerCase()
+            const hit = map[c] || map[c.toLowerCase()] || map[bare]
+            if (hit)
+                return hit
+            if (!c.startsWith("/")) {
+                const found = Quickshell.iconPath(c, true)
+                if (found && found !== "")
+                    return found
+                if (bare !== c) {
+                    const foundBare = Quickshell.iconPath(bare, true)
+                    if (foundBare && foundBare !== "")
+                        return foundBare
+                }
+            }
+        }
+        return fallback
     }
 
     // Rounded thumbnail / app icon on the right edge (concentric with 24px pill radius)
@@ -64,7 +93,7 @@ Item {
             height: 28
             visible: !artImg.visible && root.hasMedia
             asynchronous: true
-            source: Quickshell.iconPath(root.appIconName, "multimedia-player")
+            source: root.appIconSource
         }
 
         Text {
@@ -93,7 +122,7 @@ Item {
                 width: 12
                 height: 12
                 asynchronous: true
-                source: Quickshell.iconPath(root.appIconName, "multimedia-player")
+                source: root.appIconSource
             }
         }
 
