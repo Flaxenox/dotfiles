@@ -1,4 +1,10 @@
 # Install paru First and then use paru to install all the packages from official repo and aur accordingly 
+intel-media-driver
+libva-intel-driver
+libvpl
+mesa
+vpl-gpu-rt
+vulkan-intel
 hyprland
 kitty
 git
