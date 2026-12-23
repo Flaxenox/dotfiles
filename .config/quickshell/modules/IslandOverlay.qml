@@ -13,7 +13,7 @@ import ".."
 PanelWindow {
   id: panel
 
-  // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "resources" | "tailscale" | "clipboard" | "todo" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
+  // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "resources" | "tailscale" | "clipboard" | "keybinds" | "settings" | "notifs" | "switcher" | "todo" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
   property string mode: "closed"
   property string lastMode: "closed"
   property bool pillHovered: false
@@ -41,11 +41,13 @@ PanelWindow {
   signal requestLogout()
   readonly property bool open: panel.mode !== "closed"
   readonly property bool authOpen: panel.mode === "polkit" || panel.mode === "askpass" || panel.mode === "wifipass"
-  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "tailscale" || panel.mode === "clipboard" || panel.mode === "todo" || panel.authOpen
+  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "tailscale" || panel.mode === "clipboard" || panel.mode === "keybinds" || panel.mode === "settings" || panel.mode === "notifs" || panel.mode === "switcher" || panel.mode === "todo" || panel.authOpen
   readonly property bool nonBlockingOpen: panel.mode === "notification" || panel.mode === "mediaToast" || panel.mode === "launchToast" || panel.mode === "osd"
 
   property var currentNotif: null
   property var notifQueue: []
+  property var notifHistory: []
+  property int notifHistorySeq: 0
 
   readonly property MprisPlayer activePlayer: {
     const list = Mpris.players.values ?? []
@@ -519,7 +521,7 @@ PanelWindow {
   }
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
-  WlrLayershell.keyboardFocus: panel.authOpen
+  WlrLayershell.keyboardFocus: (panel.authOpen || panel.mode === "switcher")
   ? WlrKeyboardFocus.Exclusive
   : ((panel.modalOpen || (panel.mode === "notification" && notifView.replyFocused))
   ? WlrKeyboardFocus.OnDemand
@@ -648,6 +650,38 @@ PanelWindow {
       wallView.cancelPreview()
       resetTimer.stop()
       Qt.callLater(() => clipboardView.focusDefault())
+    } else if (panel.mode === "keybinds") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => keybindsView.focusDefault())
+    } else if (panel.mode === "settings") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => settingsView.focusDefault())
+    } else if (panel.mode === "switcher") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => switcherView.focusDefault())
+    } else if (panel.mode === "notifs") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => notifsPanelView.focusDefault())
     } else if (panel.mode === "todo") {
       notifExpireTimer.stop()
       mediaToastTimer.stop()
@@ -720,6 +754,27 @@ PanelWindow {
   function enqueueNotification(notif): void {
     if (!notif)
     return
+    // Record plain snapshot in history (even if DND suppresses the toast)
+    const hints = notif.hints ?? ({})
+    panel.notifHistorySeq++
+    const entry = {
+      id: panel.notifHistorySeq,
+      appName: String(notif.appName ?? ""),
+      appIcon: String(notif.appIcon ?? ""),
+      summary: notifView.cleanText(notif.summary),
+      body: notifView.cleanText(notif.body),
+      imgSource: String(notif.image ?? ""),
+      critical: notif.urgency === NotificationUrgency.Critical,
+      ts: Date.now(),
+      mediaViewer: String(hints["qs-media-viewer"] ?? "").trim(),
+      mediaPath: String(hints["qs-media-path"] ?? "").trim(),
+      desktopEntry: String(notif.desktopEntry ?? hints["desktop-entry"] ?? ""),
+      senderPid: Number(hints["sender-pid"] ?? hints["pid"] ?? 0)
+    }
+    const hist = [entry].concat(panel.notifHistory)
+    if (hist.length > 80) hist.length = 80
+    panel.notifHistory = hist
+
     if (panel.dndEnabled && notif.urgency !== NotificationUrgency.Critical) {
       notif.expire()
       return
@@ -825,6 +880,14 @@ PanelWindow {
       tailscaleView.reset()
       if (panel.mode !== "clipboard")
       clipboardView.reset()
+      if (panel.mode !== "keybinds")
+      keybindsView.reset()
+      if (panel.mode !== "settings")
+      settingsView.reset()
+      if (panel.mode !== "notifs")
+      notifsPanelView.reset()
+      if (panel.mode !== "switcher")
+      switcherView.reset()
     }
   }
 
@@ -1010,12 +1073,12 @@ PanelWindow {
   }
 
   HyprlandFocusGrab {
-    active: panel.modalOpen
+    active: panel.modalOpen && panel.mode !== "switcher"
     windows: [ panel ]
     onCleared: {
       if (panel.authOpen)
       Qt.callLater(() => polkitView.focusInput())
-      else if (panel.modalOpen)
+      else if (panel.modalOpen && panel.mode !== "switcher")
       panel.mode = "closed"
     }
   }
@@ -1326,6 +1389,93 @@ PanelWindow {
   }
 
   IpcHandler {
+    target: "notifications"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "notifs" ? "closed" : "notifs")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "notifs"
+    }
+    function close(): void {
+      if (panel.mode === "notifs")
+      panel.mode = "closed"
+    }
+    function clear(): void {
+      panel.notifHistory = []
+    }
+  }
+
+  IpcHandler {
+    target: "switcher"
+    function next(): void {
+      if (panel.authOpen)
+      return
+      switcherView.openAndStep(1, "workspace")
+    }
+    function prev(): void {
+      if (panel.authOpen)
+      return
+      switcherView.openAndStep(-1, "workspace")
+    }
+    function nextAll(): void {
+      if (panel.authOpen)
+      return
+      switcherView.openAndStep(1, "all")
+    }
+    function prevAll(): void {
+      if (panel.authOpen)
+      return
+      switcherView.openAndStep(-1, "all")
+    }
+    function commit(): void {
+      switcherView.commit()
+    }
+    function cancel(): void {
+      switcherView.cancel()
+    }
+  }
+
+  IpcHandler {
+    target: "settings"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "settings" ? "closed" : "settings")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "settings"
+    }
+    function close(): void {
+      if (panel.mode === "settings")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
+    target: "keybinds"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "keybinds" ? "closed" : "keybinds")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "keybinds"
+    }
+    function close(): void {
+      if (panel.mode === "keybinds")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
     target: "todo"
     function toggle(): void {
       if (panel.authOpen)
@@ -1483,6 +1633,26 @@ PanelWindow {
     property real clipboardH: clipboardView.cardH
     Behavior on clipboardH {
       enabled: !card.morphing && panel.mode === "clipboard"
+      NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
+    property real keybindsH: keybindsView.cardH
+    Behavior on keybindsH {
+      enabled: !card.morphing && panel.mode === "keybinds"
+      NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
+    property real settingsH: settingsView.cardH
+    Behavior on settingsH {
+      enabled: !card.morphing && panel.mode === "settings"
+      NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
+    property real switcherW: switcherView.cardW
+    Behavior on switcherW {
+      enabled: !card.morphing && panel.mode === "switcher"
+      NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+    }
+    property real notifsH: notifsPanelView.cardH
+    Behavior on notifsH {
+      enabled: !card.morphing && panel.mode === "notifs"
       NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
     }
     property real todoH: todoView.cardH
@@ -1704,6 +1874,54 @@ PanelWindow {
           clipboardView.opacity: 1
           clipboardView.scale: 1.0
           clipboardSlide.y: 0
+        }
+      },
+      State {
+        name: "keybinds"
+        PropertyChanges {
+          card.width: keybindsView.cardW
+          card.height: card.keybindsH
+          card.radius: 24
+          card.opacity: 1
+          keybindsView.opacity: 1
+          keybindsView.scale: 1.0
+          keybindsSlide.y: 0
+        }
+      },
+      State {
+        name: "settings"
+        PropertyChanges {
+          card.width: settingsView.cardW
+          card.height: card.settingsH
+          card.radius: 24
+          card.opacity: 1
+          settingsView.opacity: 1
+          settingsView.scale: 1.0
+          settingsSlide.y: 0
+        }
+      },
+      State {
+        name: "switcher"
+        PropertyChanges {
+          card.width: card.switcherW
+          card.height: switcherView.cardH
+          card.radius: 24
+          card.opacity: 1
+          switcherView.opacity: 1
+          switcherView.scale: 1.0
+          switcherSlide.y: 0
+        }
+      },
+      State {
+        name: "notifs"
+        PropertyChanges {
+          card.width: notifsPanelView.cardW
+          card.height: card.notifsH
+          card.radius: 24
+          card.opacity: 1
+          notifsPanelView.opacity: 1
+          notifsPanelView.scale: 1.0
+          notifsSlide.y: 0
         }
       },
       State {
@@ -2055,19 +2273,19 @@ PanelWindow {
               PauseAnimation { duration: 55 }
               ParallelAnimation {
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "opacity"
                   duration: 230
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "scale"
                   duration: 290
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
                   property: "y"
                   duration: 290
                   easing.type: Easing.OutCubic
@@ -2085,19 +2303,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 70
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 90
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 90
               easing.type: Easing.OutCubic
@@ -2132,19 +2350,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 180
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 240
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 240
               easing.type: Easing.OutCubic
@@ -2350,6 +2568,84 @@ PanelWindow {
       onRequestClose: panel.mode = "closed"
     }
 
+    KeybindsView {
+      id: keybindsView
+      active: panel.mode === "keybinds"
+      width: keybindsView.cardW
+      height: panel.mode === "keybinds" ? Math.max(card.height, keybindsView.cardH) : keybindsView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: keybindsSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+    }
+
+    SettingsView {
+      id: settingsView
+      active: panel.mode === "settings"
+      dndEnabled: panel.dndEnabled
+      caffeineEnabled: panel.caffeineEnabled
+      nightLightEnabled: panel.nightLightEnabled
+      width: settingsView.cardW
+      height: panel.mode === "settings" ? Math.max(card.height, settingsView.cardH) : settingsView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: settingsSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+      onToggleDnd: panel.dndEnabled = !panel.dndEnabled
+      onToggleCaffeine: panel.caffeineEnabled = !panel.caffeineEnabled
+      onToggleNightLight: panel.toggleNightLight()
+      onOpenPanel: (panelMode) => { panel.mode = panelMode }
+    }
+
+    WindowSwitcherView {
+      id: switcherView
+      active: panel.mode === "switcher"
+      appIconMap: panel.appIconMap
+      width: switcherView.cardW
+      height: switcherView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: switcherSlide; y: 10 }
+      onRequestOpen: {
+        if (!panel.authOpen)
+          panel.mode = "switcher"
+      }
+      onRequestClose: {
+        if (panel.mode === "switcher")
+          panel.mode = "closed"
+      }
+    }
+
+    NotificationsPanelView {
+      id: notifsPanelView
+      active: panel.mode === "notifs"
+      dndEnabled: panel.dndEnabled
+      history: panel.notifHistory
+      width: notifsPanelView.cardW
+      height: panel.mode === "notifs" ? Math.max(card.height, notifsPanelView.cardH) : notifsPanelView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: notifsSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+      onToggleDnd: panel.dndEnabled = !panel.dndEnabled
+      onRemoveItem: (itemId) => {
+        panel.notifHistory = panel.notifHistory.filter(x => x.id !== itemId)
+      }
+      onClearHistory: panel.notifHistory = []
+    }
+
     TodoView {
       id: todoView
       active: panel.mode === "todo"
@@ -2461,5 +2757,12 @@ PanelWindow {
         }
       }
     }
+  }
+
+  CalendarEventsPopout {
+    id: calendarEventsPopout
+    calView: calendarView
+    anchorCard: card
+    calendarActive: panel.mode === "calendar"
   }
 }

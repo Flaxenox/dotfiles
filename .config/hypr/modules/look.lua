@@ -30,10 +30,15 @@ hl.config({
     },
 
     blur             = {
-      enabled  = true,
-      size     = 6,
-      passes   = 2,
-      vibrancy = 0.25,
+      enabled           = true,
+      size              = 6,
+      passes            = 4,
+      noise             = 0.015,
+      contrast          = 1.02,
+      brightness        = 1.0,
+      vibrancy          = 0.45,
+      vibrancy_darkness = 0.1,
+      ignore_opacity    = true,
     },
 
     motion_blur      = {

@@ -2,6 +2,7 @@ import ".."
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Services.UPower
 import Quickshell.Wayland
 PanelWindow {
@@ -13,7 +14,8 @@ PanelWindow {
   property int recordElapsedSec: 0
   property var appIconMap: ({})
   readonly property var activeWorkspace: Hyprland.monitorFor(pillPanel.screen)?.activeWorkspace ?? Hyprland.focusedWorkspace
-  readonly property bool fullscreenHidden: pillPanel.activeWorkspace?.hasFullscreen ?? false
+  property bool specialFullscreen: false
+  readonly property bool fullscreenHidden: (pillPanel.activeWorkspace?.hasFullscreen ?? false) || pillPanel.specialFullscreen
   readonly property int wsId: pillPanel.activeWorkspace?.id ?? -1
   property int lastWsId: -1
   property bool lastFs: false
@@ -22,7 +24,60 @@ PanelWindow {
   property real fsY: 0.0
   property real fsScale: 1.0
 
+  function checkSpecialFullscreen(): void {
+    specialFsProc.running = false
+    specialFsProc.running = true
+  }
+
+  Process {
+    id: specialFsProc
+    command: [
+      "python3", "-c",
+      "import json,subprocess,sys\n" +
+      "mon_name = sys.argv[1]\n" +
+      "mons = json.loads(subprocess.check_output(['hyprctl','monitors','-j'], text=True))\n" +
+      "sp = ''\n" +
+      "for m in mons:\n" +
+      "    if not mon_name or m.get('name') == mon_name:\n" +
+      "        sp = (m.get('specialWorkspace') or {}).get('name') or ''\n" +
+      "        if sp: break\n" +
+      "if not sp:\n" +
+      "    print('0'); sys.exit(0)\n" +
+      "ws_list = json.loads(subprocess.check_output(['hyprctl','workspaces','-j'], text=True))\n" +
+      "for w in ws_list:\n" +
+      "    if w.get('name') == sp and w.get('hasfullscreen'):\n" +
+      "        print('1'); sys.exit(0)\n" +
+      "clients = json.loads(subprocess.check_output(['hyprctl','clients','-j'], text=True))\n" +
+      "for c in clients:\n" +
+      "    wname = (c.get('workspace') or {}).get('name') or ''\n" +
+      "    if wname == sp and (int(c.get('fullscreen') or 0) > 0 or int(c.get('fullscreenClient') or 0) > 0):\n" +
+      "        print('1'); sys.exit(0)\n" +
+      "print('0')",
+      pillPanel.screen?.name ?? ""
+    ]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        pillPanel.specialFullscreen = (text.trim() === "1")
+      }
+    }
+  }
+
+  Connections {
+    target: Hyprland
+    function onRawEvent(event): void {
+      const n = String(event?.name ?? "")
+      if (n === "activespecial" || n === "activespecialv2"
+          || n === "fullscreen"
+          || n === "workspace" || n === "workspacev2"
+          || n === "movewindow" || n === "movewindowv2"
+          || n === "closewindow" || n === "openwindow") {
+        pillPanel.checkSpecialFullscreen()
+      }
+    }
+  }
+
   Component.onCompleted: {
+    pillPanel.checkSpecialFullscreen()
     const curFs = pillPanel.fullscreenHidden
     pillPanel.lastWsId = pillPanel.wsId
     pillPanel.lastFs = curFs
