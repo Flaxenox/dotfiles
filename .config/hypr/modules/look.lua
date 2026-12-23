@@ -38,7 +38,7 @@ hl.config({
 
     motion_blur      = {
       enabled = true,
-      samples = 12,
+      samples = 20,
     },
   },
 
@@ -75,18 +75,20 @@ hl.curve("linear", { type = "bezier", points = { { 0, 0 }, { 1, 1 } } })
 hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1 } } })
 hl.curve("quick", { type = "bezier", points = { { 0.15, 0 }, { 0.1, 1 } } })
 hl.curve("wsSlide", { type = "bezier", points = { { 0.16, 1 }, { 0.3, 1 } } })
-hl.curve("easy", { type = "spring", mass = 1, stiffness = 238.1191, damping = 24.21279333 })
+hl.curve("winIn", { type = "bezier", points = { { 0.12, 1 }, { 0.25, 1 } } })
+hl.curve("winOut", { type = "bezier", points = { { 0.2, 1 }, { 0.3, 1 } } })
+hl.curve("winSpring", { type = "spring", mass = 1, stiffness = 380, damping = 32 })
 
 -- Animations
 hl.animation({ leaf = "global", enabled = true, speed = 10, bezier = "default" })
 hl.animation({ leaf = "border", enabled = true, speed = 5.39, bezier = "easeOutQuint" })
-hl.animation({ leaf = "windows", enabled = true, speed = 4.79, spring = "easy" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, spring = "easy", style = "popin 87%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.49, bezier = "linear", style = "popin 87%" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 4.5, bezier = "easeOutQuint" })
-hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "almostLinear" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "almostLinear" })
-hl.animation({ leaf = "fade", enabled = true, speed = 3.03, bezier = "quick" })
+hl.animation({ leaf = "windows", enabled = true, speed = 3.4, spring = "winSpring" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.2, spring = "winSpring", style = "popin 68%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 2.6, bezier = "winOut", style = "popin 72%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.5, bezier = "winIn" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.2, bezier = "winIn" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 2.1, bezier = "winOut" })
+hl.animation({ leaf = "fade", enabled = true, speed = 2.8, bezier = "winOut" })
 hl.animation({ leaf = "layers", enabled = true, speed = 3.81, bezier = "easeOutQuint" })
 hl.animation({ leaf = "layersIn", enabled = true, speed = 4, bezier = "easeOutQuint", style = "fade" })
 hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "linear", style = "fade" })
