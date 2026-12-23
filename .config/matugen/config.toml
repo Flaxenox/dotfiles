@@ -34,3 +34,19 @@ output_path = "~/.vscode-oss/extensions/matugen-theme/themes/matugen-color-theme
 input_path = "~/.config/matugen/templates/spicetify-color.ini"
 output_path = "~/.config/spicetify/Themes/text/color.ini"
 post_hook = "spicetify refresh -s -n >/dev/null 2>&1 &"
+
+[templates.starship]
+input_path = "~/.config/matugen/templates/starship.toml"
+output_path = "~/.cache/matugen-starship.toml"
+
+[templates.bash]
+input_path = "~/.config/matugen/templates/bash-colors.sh"
+output_path = "~/.cache/matugen-bash.sh"
+
+[templates.mynt]
+input_path = "~/.config/matugen/templates/mynt-colors.css"
+output_path = "~/.config/BraveSoftware/Brave-Origin/Default/Extensions/jjpokbgpiljgndebfoljdeihhkpcpfgl/3.3.1125_0/matugen.css"
+
+[templates.brave]
+input_path = "~/.config/matugen/templates/brave-theme-manifest.json"
+output_path = "~/.cache/matugen-brave-theme/manifest.json"

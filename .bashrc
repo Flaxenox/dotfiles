@@ -27,10 +27,28 @@ alias c='clear'
 alias grep='grep --color=auto'
 alias ls='eza -lh --icons --color=auto --group-directories-first'
 
+# Matugen colors for bash (ls/eza, grep, man, fzf, fallback PS1) & Starship prompt
+_qs_load_matugen() {
+    local f="$HOME/.cache/matugen-bash.sh"
+    [[ -r "$f" ]] || return 0
+    local mtime
+    mtime="$(stat -c %Y "$f" 2>/dev/null)" || return 0
+    if [[ "$mtime" != "${_QS_MATUGEN_MTIME:-}" ]]; then
+        _QS_MATUGEN_MTIME="$mtime"
+        # shellcheck disable=SC1090
+        source "$f"
+    fi
+}
+if [[ -r "$HOME/.cache/matugen-starship.toml" ]]; then
+    export STARSHIP_CONFIG="$HOME/.cache/matugen-starship.toml"
+fi
+_qs_load_matugen
+
 # Smart cd (`z folder`)
 eval "$(zoxide init bash)"
 
 eval "$(starship init bash)"
+PROMPT_COMMAND="_qs_load_matugen${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
 
 # Route sudo / paru / ssh / git password prompts in Kitty to the Quickshell pill
 if [[ -x "$HOME/.config/quickshell/scripts/askpass.sh" ]]; then

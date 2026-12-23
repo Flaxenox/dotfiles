@@ -1,0 +1,29 @@
+add_newline = true
+
+format = '''
+[╭─]({{colors.outline.default.hex}}) [\[󰣇 Arch\]](bold {{colors.primary.default.hex}}) $directory$git_branch$git_status
+[╰─]({{colors.outline.default.hex}})$character'''
+
+[directory]
+style = "bold {{colors.secondary.default.hex}}"
+truncation_length = 3
+format = '[\(󰉋 $path\)]($style) '
+
+[git_branch]
+symbol = " "
+style = "bold {{colors.tertiary.default.hex}}"
+format = '[$symbol$branch]($style) '
+
+[git_status]
+style = "bold {{colors.primary.default.hex | set_hue: 46 | set_lightness: 78}}"
+format = '([$all_status$ahead_behind]($style))'
+modified = " "
+untracked = " "
+staged = " "
+deleted = " "
+ahead = "⇡ "
+behind = "⇣ "
+
+[character]
+success_symbol = "[❯](bold {{colors.primary.default.hex}}) "
+error_symbol = "[❯](bold {{colors.error.default.hex}}) "
