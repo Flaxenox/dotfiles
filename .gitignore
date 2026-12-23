@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.log
+*.bak
+*.swp
+.DS_Store
+.config/hypr/xdph.conf

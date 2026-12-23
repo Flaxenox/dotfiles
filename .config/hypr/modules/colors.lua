@@ -1,5 +1,5 @@
 return {
-  primary   = "rgba(98ccf9ee)",
-  secondary = "rgba(b8c8d9ee)",
-  inactive  = "rgba(42474eaa)",
+  primary   = "rgba(ffb3b2ee)",
+  secondary = "rgba(e6bdbbee)",
+  inactive  = "rgba(524343aa)",
 }

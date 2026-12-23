@@ -21,8 +21,3 @@ awww img "$IMG" \
   --transition-bezier .16,1,.3,1 &
 
 matugen image "$IMG" --source-color-index 0
-
-if [[ -d /etc/greetd/theme && -w /etc/greetd/theme ]]; then
-  install -m 644 "$IMG" /etc/greetd/theme/wallpaper 2>/dev/null || true
-  install -m 644 "$HOME/.config/quickshell/Colors.qml" /etc/greetd/theme/Colors.qml 2>/dev/null || true
-fi

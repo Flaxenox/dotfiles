@@ -35,6 +35,11 @@ hl.config({
       passes   = 2,
       vibrancy = 0.25,
     },
+
+    motion_blur      = {
+      enabled = true,
+      samples = 12,
+    },
   },
 
   animations = {
@@ -69,6 +74,7 @@ hl.curve("easeInOutCubic", { type = "bezier", points = { { 0.65, 0.05 }, { 0.36,
 hl.curve("linear", { type = "bezier", points = { { 0, 0 }, { 1, 1 } } })
 hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1 } } })
 hl.curve("quick", { type = "bezier", points = { { 0.15, 0 }, { 0.1, 1 } } })
+hl.curve("wsSlide", { type = "bezier", points = { { 0.16, 1 }, { 0.3, 1 } } })
 hl.curve("easy", { type = "spring", mass = 1, stiffness = 238.1191, damping = 24.21279333 })
 
 -- Animations
@@ -86,10 +92,10 @@ hl.animation({ leaf = "layersIn", enabled = true, speed = 4, bezier = "easeOutQu
 hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "linear", style = "fade" })
 hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 1.79, bezier = "almostLinear" })
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.39, bezier = "almostLinear" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 1.94,spring = "easy", bezier = "almostLinear", style = "slidefade" })
-hl.animation({ leaf = "workspacesIn", enabled = true, speed = 1.21,spring = "easy", bezier = "almostLinear", style = "slidefade" })
-hl.animation({ leaf = "workspacesOut", enabled = true, speed = 1.94,spring = "easy", bezier = "almostLinear", style = "slidefade" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 4.2, bezier = "wsSlide", style = "slide" })
+hl.animation({ leaf = "workspacesIn", enabled = true, speed = 4.2, bezier = "wsSlide", style = "slide" })
+hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.2, bezier = "wsSlide", style = "slide" })
 hl.animation({ leaf = "zoomFactor", enabled = true, speed = 7, bezier = "quick" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 5, bezier = "easeOutQuint", style = "slidevert" })
-hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 5, bezier = "easeOutQuint", style = "slidevert" })
-hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 4, bezier = "easeOutQuint", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 4.5, bezier = "wsSlide", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 4.5, bezier = "wsSlide", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 4.0, bezier = "wsSlide", style = "slidevert" })

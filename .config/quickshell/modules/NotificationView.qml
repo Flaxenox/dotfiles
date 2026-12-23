@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications
-import Quickshell.Widgets
 import ".."
 
 Item {
@@ -80,7 +79,7 @@ Item {
 
     readonly property bool liveHasActions: actionsList.length > 0
     readonly property bool liveHasReply: view.notification?.hasInlineReply ?? false
-    readonly property real liveCardW: (view.hovered || view.liveHasActions || view.liveHasReply) ? 450 : 410
+    readonly property real liveCardW: (view.liveHasActions || view.liveHasReply) ? 450 : 410
     readonly property real liveCardH: Math.min(Math.max(62, contentCol.implicitHeight + 24), 290)
     onLiveCardWChanged: { if (view.notification) view.snapCardW = view.liveCardW }
     onLiveCardHChanged: { if (view.notification) view.snapCardH = view.liveCardH }
@@ -97,6 +96,96 @@ Item {
     readonly property var displayActionsModel: view.notification ? view.actionsList : view.snapActionTexts
     readonly property real cardW: view.notification ? view.liveCardW : view.snapCardW
     readonly property real cardH: view.notification ? view.liveCardH : view.snapCardH
+
+    // Declarative category table for monochrome Material Symbols Rounded icons.
+    // To add an app, drop its name or icon hint into the matching category's `match` regex.
+    readonly property var iconCategories: [
+        // Media capture & failure states
+        { name: "recording",  glyph: "\ue04b", match: /\b(screen\s*record|gpu-screen-recorder|wf-recorder|obs|kooha|record|video-x-generic)\b/ },
+        { name: "screenshot", glyph: "\uf056", match: /\b(screenshot|grim|slurp|flameshot|hyprshot|spectacle|satty|swappy)\b/ },
+
+        // Communication
+        { name: "chat",       glyph: "\ue0bf", match: /\b(discord|vesktop|armcord|webcord|telegram|signal|slack|element|matrix|whatsapp|teams|revolt|guilded|chat|message|forum|im)\b/ },
+        { name: "email",      glyph: "\ue158", match: /\b(thunderbird|geary|mailspring|outlook|gmail|protonmail|betterbird|kmail|mail|email)\b/ },
+
+        // Browser
+        { name: "browser",    glyph: "\ue80b", match: /\b(helium|chromium|chrome|firefox|librewolf|floorp|waterfox|zen|brave|vivaldi|opera|edge|epiphany|arc|browser)\b/ },
+
+        // Terminal & development
+        { name: "terminal",   glyph: "\ueb8e", match: /\b(kitty|alacritty|foot|ghostty|wezterm|konsole|xterm|gnome-terminal|tilix|terminal|shell|bash|zsh|fish)\b/ },
+        { name: "code",       glyph: "\ue86f", match: /\b(vscode|code|vscodium|codium|neovim|nvim|vim|emacs|cursor|zed|jetbrains|idea|pycharm|clion|rustrover|git|github|gitlab|compile|build)\b/ },
+
+        // Audio & media
+        { name: "mic",        glyph: "\ue029", match: /\b(mic|microphone|input)\b/ },
+        { name: "audioMuted", glyph: "\ue04f", match: /\b(muted|volume-off|audio-volume-muted)\b/ },
+        { name: "audio",      glyph: "\ue050", match: /\b(volume|audio|pipewire|pulseaudio|wpctl|sound|speaker)\b/ },
+        { name: "headphones", glyph: "\uf01f", match: /\b(headset|headphone|earbud|airpod)\b/ },
+        { name: "music",      glyph: "\ue405", match: /\b(spotify|rhythmbox|mpd|cantata|cmus|audacious|clementine|strawberry|tidal|deezer|music)\b/ },
+        { name: "video",      glyph: "\ue02c", match: /\b(mpv|vlc|celluloid|jellyfin|kodi|haruna|totem|video|movie)\b/ },
+
+        // Connectivity
+        { name: "bluetooth",  glyph: "\ue1a7", match: /\b(bluetooth|bluez|blueman)\b/ },
+        { name: "network",    glyph: "\ue63e", match: /\b(network|networkmanager|nmcli|wifi|wi-fi|wireguard|tailscale|vpn|ethernet|hotspot)\b/ },
+
+        // Files, downloads & imagery
+        { name: "downloads",  glyph: "\uf090", match: /\b(qbittorrent|transmission|deluge|aria2|curl|wget|download|transfer)\b/ },
+        { name: "files",      glyph: "\ue2c7", match: /\b(nautilus|dolphin|thunar|nemo|pcmanfm|ranger|yazi|files|folder|archive|zip|tar)\b/ },
+        { name: "images",     glyph: "\ue3f4", match: /\b(gimp|inkscape|krita|blender|loupe|feh|imv|sxiv|photo|image)\b/ },
+
+        // Power, battery & display
+        { name: "batteryLow", glyph: "\ue19c", match: /\b(battery-low|battery-caution|battery-empty|low battery|critical battery)\b/ },
+        { name: "charging",   glyph: "\ue1a3", match: /\b(charging|plugged in|battery-full-charging)\b/ },
+        { name: "battery",    glyph: "\ue1a4", match: /\b(battery|upower)\b/ },
+        { name: "power",      glyph: "\ue8ac", match: /\b(power|suspend|sleep|shutdown|reboot|poweroff)\b/ },
+        { name: "display",    glyph: "\ue1ad", match: /\b(brightness|backlight|night light|hyprsunset)\b/ },
+
+        // Security & updates
+        { name: "auth",       glyph: "\ue897", match: /\b(bitwarden|keepass|1password|keyring|polkit|sudo|ssh|gpg|lock)\b/ },
+        { name: "security",   glyph: "\ue9e0", match: /\b(firewall|ufw|security|shield|antivirus)\b/ },
+        { name: "updates",    glyph: "\ue923", match: /\b(pacman|yay|paru|flatpak|discover|update|upgrade)\b/ },
+
+        // Time & productivity
+        { name: "calendar",   glyph: "\ue935", match: /\b(calendar|event)\b/ },
+        { name: "alarm",      glyph: "\ue855", match: /\b(alarm|reminder|pomodoro|timer|todo)\b/ },
+        { name: "clock",      glyph: "\ue8b5", match: /\b(clock|schedule)\b/ },
+
+        // Appearance, gaming, cloud, docs & devices
+        { name: "theme",      glyph: "\ue40a", match: /\b(theme|matugen|kura|palette)\b/ },
+        { name: "wallpaper",  glyph: "\ue1bc", match: /\b(wallpaper|awww|swww|hyprpaper)\b/ },
+        { name: "games",      glyph: "\ue021", match: /\b(steam|lutris|heroic|prism|minecraft|game|games)\b/ },
+        { name: "cloud",      glyph: "\ue2bd", match: /\b(nextcloud|dropbox|syncthing|rclone|onedrive|drive|cloud)\b/ },
+        { name: "docs",       glyph: "\ue873", match: /\b(obsidian|libreoffice|okular|zathura|evince|pdf|note|notes|document)\b/ },
+        { name: "printer",    glyph: "\ue8ad", match: /\b(cups|print|printer)\b/ },
+        { name: "storage",    glyph: "\ue1e0", match: /\b(usb|udiskie|mount|drive|disk|device)\b/ },
+        { name: "system",     glyph: "\ue8b8", match: /\b(settings|hyprland|quickshell|system|config)\b/ },
+
+        // Status fallbacks
+        { name: "error",      glyph: "\ue000", match: /\b(error|failed|failure|dialog-error|critical)\b/ },
+        { name: "warning",    glyph: "\ue002", match: /\b(warn|warning|dialog-warning|alert)\b/ },
+        { name: "success",    glyph: "\ue86c", match: /\b(success|complete|completed|done|saved|connected)\b/ },
+        { name: "info",       glyph: "\ue88e", match: /\b(info|dialog-information)\b/ }
+    ]
+
+    function resolveMaterialIcon(appName: string, appIcon: string, summary: string, img: string): string {
+        const a = appName.trim().toLowerCase()
+        const s = summary.trim().toLowerCase()
+        const key = a + " " + appIcon.trim().toLowerCase() + " " + s
+        const all = key + " " + img.trim().toLowerCase()
+
+        // Explicit failure states take priority over category matches
+        if (all.includes("qs-record-failed") || (a === "screen record" && s.includes("failed")))
+            return "\ue04c" // videocam_off
+        if (all.includes("qs-screenshot-failed") || (a === "screenshot" && s.includes("failed")))
+            return "\uf1a8" // no_photography
+
+        const cats = view.iconCategories
+        for (let i = 0; i < cats.length; i++) {
+            if (cats[i].match.test(key))
+                return cats[i].glyph
+        }
+
+        return "\ue7f4" // notifications
+    }
 
     function cleanText(raw): string {
         return String(raw ?? "")
@@ -125,6 +214,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        cursorShape: Qt.PointingHandCursor
         onClicked: (mouse) => {
             if (mouse.button === Qt.RightButton) {
                 view.dismissCurrent()
@@ -159,43 +249,82 @@ Item {
                 height: 34
                 radius: 17
                 anchors.top: parent.top
-                color: view.isCritical
+                function isThemeIconPath(p: string): bool {
+                    const l = p.toLowerCase()
+                    return l.startsWith("image://icon/")
+                        || l.includes("/share/icons/")
+                        || l.includes("/.icons/")
+                        || l.includes("/share/pixmaps/")
+                }
+                // Terminal notifications (like kitty's OSC 99 / agy) attach the terminal's
+                // logo as raw image-data (image://qsimage/...); always show the terminal glyph.
+                readonly property bool isTerminalApp: /\b(kitty|alacritty|foot|ghostty|wezterm|konsole|xterm|gnome-terminal|tilix|terminal)\b/.test(
+                    (view.displayAppName + " " + view.displayAppIconName).toLowerCase()
+                )
+                readonly property string imgSource: {
+                    if (iconBox.isTerminalApp)
+                        return ""
+                    const s = view.displayImgSource.trim()
+                    if (s === "" || iconBox.isThemeIconPath(s))
+                        return ""
+                    if (s.startsWith("/"))
+                        return "file://" + s
+                    return s
+                }
+                readonly property string appIconName: view.displayAppIconName
+                readonly property bool isRecordFailure: iconBox.appIconName.includes("qs-record-failed")
+                    || view.displayImgSource.includes("qs-record-failed")
+                    || (view.displayAppName.trim().toLowerCase() === "screen record" && view.displaySummary.trim().toLowerCase().includes("failed"))
+                readonly property bool isScreenshotFailure: iconBox.appIconName.includes("qs-screenshot-failed")
+                    || view.displayImgSource.includes("qs-screenshot-failed")
+                    || (view.displayAppName.trim().toLowerCase() === "screenshot" && view.displaySummary.trim().toLowerCase().includes("failed"))
+                readonly property bool isMediaFailure: iconBox.isRecordFailure || iconBox.isScreenshotFailure
+                readonly property string fileAppIcon: {
+                    if (iconBox.isMediaFailure || iconBox.isTerminalApp)
+                        return ""
+                    const ic = iconBox.appIconName.trim()
+                    if (ic === "" || iconBox.isThemeIconPath(ic))
+                        return ""
+                    if (ic.startsWith("/"))
+                        return "file://" + ic
+                    if (ic.startsWith("file://"))
+                        return ic
+                    return ""
+                }
+
+                color: (view.isCritical || iconBox.isMediaFailure)
                        ? Qt.rgba(0.953, 0.545, 0.659, 0.16)
                        : Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.14)
                 clip: true
 
-                readonly property string imgSource: view.displayImgSource
-                readonly property string appIconName: view.displayAppIconName
-
                 Image {
+                    id: notifImg
                     anchors.fill: parent
-                    visible: iconBox.imgSource !== ""
-                    source: iconBox.imgSource
+                    readonly property string src: iconBox.isMediaFailure
+                        ? ""
+                        : (iconBox.imgSource !== "" ? iconBox.imgSource : iconBox.fileAppIcon)
+                    visible: notifImg.src !== "" && notifImg.status !== Image.Error
+                    source: notifImg.src
                     fillMode: Image.PreserveAspectCrop
+                    cache: false
                     asynchronous: true
-                    sourceSize.width: 68
-                    sourceSize.height: 68
-                }
-
-                IconImage {
-                    anchors.centerIn: parent
-                    width: 20
-                    height: 20
-                    visible: iconBox.imgSource === "" && iconBox.appIconName !== ""
-                    asynchronous: true
-                    source: iconBox.appIconName !== ""
-                            ? Quickshell.iconPath(iconBox.appIconName, "preferences-system-notifications")
-                            : ""
+                    sourceSize.width: 96
+                    sourceSize.height: 96
                 }
 
                 Text {
                     anchors.centerIn: parent
-                    visible: iconBox.imgSource === "" && iconBox.appIconName === ""
-                    text: "\ue7f4"
+                    visible: !notifImg.visible
+                    text: view.resolveMaterialIcon(
+                        view.displayAppName,
+                        iconBox.appIconName,
+                        view.displaySummary,
+                        view.displayImgSource
+                    )
                     font.family: "Material Symbols Rounded"
-                    font.pixelSize: 18
-                    font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 24, "wght": 600 })
-                    color: view.isCritical
+                    font.pixelSize: 20
+                    font.variableAxes: ({ "FILL": 1, "GRAD": 200, "opsz": 24, "wght": 700 })
+                    color: (view.isCritical || iconBox.isMediaFailure)
                            ? "#f38ba8"
                            : Colors.primary
                 }
@@ -366,7 +495,22 @@ Item {
                 color: Colors.text
                 font.family: "Rubik"
                 font.pixelSize: 14
+                rightPadding: 10
                 clip: true
+                cursorVisible: false
+                cursorDelegate: Item {}
+
+                BlockCursor {
+                    target: replyInput
+                    active: view.active && replyInput.activeFocus
+                    baseWidth: 7
+                    baseHeight: 17
+                    popWidthBoost: 2
+                    popHeightBoost: 2
+                    maxRadius: 3.5
+                    cursorColor: Colors.primary
+                    cursorOpacity: 0.90
+                }
 
                 Keys.onReturnPressed: view.submitReply()
                 Keys.onEnterPressed: view.submitReply()

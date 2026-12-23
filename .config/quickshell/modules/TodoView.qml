@@ -1036,8 +1036,22 @@ Item {
                                     font.pixelSize: 11
                                     color: Colors.text
                                     selectByMouse: true
+                                    cursorVisible: false
+                                    cursorDelegate: Item {}
                                     validator: IntValidator { bottom: 1; top: 180 }
                                     text: view.currentPhaseMins + "m"
+
+                                    BlockCursor {
+                                        target: durInput
+                                        active: view.active && durInput.activeFocus && durInput.selectedText.length === 0
+                                        baseWidth: 6
+                                        baseHeight: 13
+                                        popWidthBoost: 2
+                                        popHeightBoost: 2
+                                        maxRadius: 2.5
+                                        cursorColor: view.pomoAccent
+                                        cursorOpacity: 0.90
+                                    }
                                     Connections {
                                         target: view
                                         function onCurrentPhaseMinsChanged(): void {
@@ -1206,8 +1220,6 @@ Item {
             cursorVisible: false
             cursorDelegate: Item {}
 
-            onTextChanged: { if (view.active) todoCursor.pulse() }
-            onCursorPositionChanged: { if (view.active) todoCursor.pulse() }
             Keys.onReturnPressed: view.submitAdd()
             Keys.onEnterPressed: view.submitAdd()
             Keys.onEscapePressed: {
@@ -1219,52 +1231,16 @@ Item {
                 }
             }
 
-            // Expanding block cursor matching LauncherView
-            Item {
-                id: todoCursor
-                z: -1
-                anchors.fill: parent
-                visible: view.active && mainInput.activeFocus
-
-                readonly property real targetX: mainInput.cursorRectangle.x
-                property real leadX: targetX
-                property real trailX: targetX
-                property bool isTyping: false
-                property bool popActive: false
-
-                Behavior on leadX { enabled: view.active; NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
-                Behavior on trailX { enabled: view.active; NumberAnimation { duration: 175; easing.type: Easing.OutCubic } }
-
-                function pulse(): void {
-                    todoCursor.isTyping = true
-                    todoCursor.popActive = true
-                    tPopTimer.restart()
-                    tIdleTimer.restart()
-                }
-
-                Timer { id: tPopTimer; interval: 95; repeat: false; onTriggered: todoCursor.popActive = false }
-                Timer { id: tIdleTimer; interval: 480; repeat: false; onTriggered: todoCursor.isTyping = false }
-
-                Rectangle {
-                    id: tCursorRect
-                    readonly property real span: Math.abs(todoCursor.leadX - todoCursor.trailX)
-                    x: Math.min(todoCursor.leadX, todoCursor.trailX) + 1
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(7, span + (todoCursor.popActive ? 9 : 7))
-                    height: todoCursor.popActive ? 19 : 17
-                    radius: 3.5
-                    color: Colors.primary
-                    opacity: 0.90
-                    Behavior on height { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
-
-                    SequentialAnimation on opacity {
-                        running: todoCursor.visible && !todoCursor.isTyping
-                        loops: Animation.Infinite
-                        onRunningChanged: { if (!running) tCursorRect.opacity = 0.90 }
-                        NumberAnimation { from: 0.90; to: 0.22; duration: 540; easing.type: Easing.InOutSine }
-                        NumberAnimation { from: 0.22; to: 0.90; duration: 540; easing.type: Easing.InOutSine }
-                    }
-                }
+            BlockCursor {
+                target: mainInput
+                active: view.active && mainInput.activeFocus
+                baseWidth: 7
+                baseHeight: 17
+                popWidthBoost: 2
+                popHeightBoost: 2
+                maxRadius: 3.5
+                cursorColor: Colors.primary
+                cursorOpacity: 0.90
             }
 
             Text {
@@ -1422,7 +1398,22 @@ Item {
                     font.family: "Rubik"
                     font.pixelSize: 11
                     color: Colors.text
+                    rightPadding: 8
                     clip: true
+                    cursorVisible: false
+                    cursorDelegate: Item {}
+
+                    BlockCursor {
+                        target: customTimeInput
+                        active: view.active && customTimeInput.activeFocus
+                        baseWidth: 6
+                        baseHeight: 14
+                        popWidthBoost: 2
+                        popHeightBoost: 2
+                        maxRadius: 2.5
+                        cursorColor: Colors.primary
+                        cursorOpacity: 0.90
+                    }
                     Keys.onReturnPressed: {
                         if (view.editingTaskIndex >= 0) {
                             const due = view.activeDueInputMs()

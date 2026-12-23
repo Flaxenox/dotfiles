@@ -13,7 +13,7 @@ import ".."
 PanelWindow {
   id: panel
 
-  // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "resources" | "todo" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
+  // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "resources" | "tailscale" | "todo" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
   property string mode: "closed"
   property string lastMode: "closed"
   property bool pillHovered: false
@@ -27,6 +27,7 @@ PanelWindow {
   property bool pillZoneHovered: false
   property bool pillCloseHover: false
   property bool pillClosingHold: false
+  property bool openedFromHover: false
   readonly property bool pillHoverOverride: panel.open ? panel.pillZoneHovered : panel.pillCloseHover
   readonly property bool pillHidden: panel.open || panel.pillClosingHold
   readonly property real targetPillWidth: (panel.pillHovered || panel.pillCloseHover) ? panel.pillWidth : panel.pillIdleWidth
@@ -35,10 +36,12 @@ PanelWindow {
   property bool dndEnabled: false
   property bool caffeineEnabled: false
   property var appIconMap: ({})
+  property var appsList: []
   signal requestLock()
+  signal requestLogout()
   readonly property bool open: panel.mode !== "closed"
   readonly property bool authOpen: panel.mode === "polkit" || panel.mode === "askpass" || panel.mode === "wifipass"
-  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "todo" || panel.authOpen
+  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "tailscale" || panel.mode === "todo" || panel.authOpen
   readonly property bool nonBlockingOpen: panel.mode === "notification" || panel.mode === "mediaToast" || panel.mode === "launchToast" || panel.mode === "osd"
 
   property var currentNotif: null
@@ -118,40 +121,22 @@ PanelWindow {
       String(ipc["initialClass"] ?? ""),
       String(top.wayland?.appId ?? "")
     ].map(s => s.trim().toLowerCase()).filter(s => s.length > 0)
-    const winTitle = String(top.title ?? ipc["title"] ?? "").trim().toLowerCase().replace(/\s+/g, " ")
 
     const entry = String(player.desktopEntry ?? "").trim().toLowerCase()
     const ident = String(player.identity ?? "").trim().toLowerCase()
     const bareEntry = entry.replace(/^.*\./, "")
     const appTokens = [entry, bareEntry, ident].filter(s => s.length > 0)
 
-    let sameApp = false
     for (let i = 0; i < winClasses.length; i++) {
       const wc = winClasses[i]
       for (let j = 0; j < appTokens.length; j++) {
         const tok = appTokens[j]
-        if (wc === tok || wc.includes(tok) || tok.includes(wc)) {
-          sameApp = true
-          break
-        }
+        if (wc === tok || wc.includes(tok) || tok.includes(wc))
+          return true
       }
-      if (sameApp)
-        break
     }
 
-    if (!sameApp)
-      return false
-
-    // For browsers, only suppress when the focused tab itself matches the playing media.
-    if (panel.isBrowserPlayer(player)) {
-      const track = String(player.trackTitle ?? "").trim().toLowerCase().replace(/\s+/g, " ")
-      if (track.length < 2 || winTitle.length === 0)
-        return false
-      return winTitle.includes(track)
-    }
-
-    // For dedicated media apps (mpv, spotify, vlc, etc.), suppress whenever focused.
-    return true
+    return false
   }
 
   function triggerMediaToast(): void {
@@ -229,9 +214,54 @@ PanelWindow {
     }
   }
 
+  function refreshApps(): void {
+    if (!appListProc.running)
+      appListProc.running = true
+    if (!iconMapProc.running)
+      iconMapProc.running = true
+  }
+
+  Timer {
+    id: appsRefreshTimer
+    interval: 350
+    repeat: false
+    onTriggered: panel.refreshApps()
+  }
+
+  Process {
+    id: appListProc
+    command: [
+      "/bin/sh", "-c",
+      "s=\"$HOME/.config/quickshell/scripts/list-apps.py\"; [ -f \"$s\" ] || s=\"$HOME/dotfiles/.config/quickshell/scripts/list-apps.py\"; python3 \"$s\""
+    ]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          const parsed = JSON.parse(text)
+          if (Array.isArray(parsed))
+            panel.appsList = parsed
+        } catch (e) {}
+      }
+    }
+  }
+
+  // Watch XDG application directories so newly installed or removed .desktop
+  // files refresh the launcher and icon map live without restarting Quickshell.
+  Process {
+    id: appsWatchProc
+    command: [
+      "/bin/sh", "-c",
+      "dirs=''; for d in \"${XDG_DATA_HOME:-$HOME/.local/share}/applications\" \"$HOME/.local/share/flatpak/exports/share/applications\" /var/lib/flatpak/exports/share/applications /usr/local/share/applications /usr/share/applications; do [ -d \"$d\" ] && dirs=\"$dirs $d\"; done; [ -n \"$dirs\" ] && exec gio monitor $dirs"
+    ]
+    stdout: SplitParser {
+      onRead: () => appsRefreshTimer.restart()
+    }
+  }
+
   Component.onCompleted: {
     panel.lastAnnouncedTrackKey = panel.liveTrackKey
-    iconMapProc.running = true
+    panel.refreshApps()
+    appsWatchProc.running = true
     mprisInitTimer.start()
     audioInitTimer.start()
   }
@@ -394,7 +424,7 @@ PanelWindow {
 
   Timer {
     id: mediaDebounceTimer
-    interval: 180
+    interval: 300
     repeat: false
     onTriggered: panel.triggerMediaToast()
   }
@@ -443,18 +473,26 @@ PanelWindow {
     // is still over its hover area, so the panel collapses back into the big
     // hovered pill instead of shrinking to idle first.
     if (panel.mode === "closed") {
-      panel.pillCloseHover = pillZoneHover.hovered
-      if (panel.pillCloseHover) {
-        pillCloseHoverTimer.interval = 320
-        pillCloseHoverTimer.restart()
-      }
+      // Seed from last known hover state while cursorCheckProc confirms the
+      // live cursor position within a few ms (no z:10 overlay needed on card).
+      panel.pillCloseHover = panel.pillZoneHovered
       panel.pillClosingHold = true
       pillRevealTimer.restart()
+      pillCloseHoverTimer.interval = 120
+      pillCloseHoverTimer.restart()
+      if (!cursorCheckProc.running)
+        cursorCheckProc.running = true
     } else {
+      if (panel.lastMode === "closed") {
+        panel.openedFromHover = panel.pillHovered || panel.pillCloseHover
+        panel.pillZoneHovered = panel.openedFromHover
+      }
       pillCloseHoverTimer.stop()
       pillRevealTimer.stop()
       panel.pillClosingHold = false
-      panel.pillCloseHover = false
+      // Keep pillCloseHover until the open transition captures the expanded
+      // pill geometry; while open, pillHoverOverride reads pillZoneHovered,
+      // and closing re-verifies cursor position via cursorCheckProc.
     }
 
     if (panel.lastMode === "polkit" && panel.mode !== "polkit"
@@ -487,6 +525,7 @@ PanelWindow {
       launchToastTimer.stop()
       wallView.cancelPreview()
       resetTimer.stop()
+      panel.refreshApps()
       launcherView.resetIndex()
       Qt.callLater(() => launcherView.focusSearch())
     } else if (panel.mode === "control") {
@@ -534,6 +573,14 @@ PanelWindow {
       wallView.cancelPreview()
       resetTimer.stop()
       Qt.callLater(() => resourceView.focusDefault())
+    } else if (panel.mode === "tailscale") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => tailscaleView.focusDefault())
     } else if (panel.mode === "todo") {
       notifExpireTimer.stop()
       mediaToastTimer.stop()
@@ -707,6 +754,8 @@ PanelWindow {
       launcherView.clearQuery()
       if (panel.mode !== "control")
       controlView.reset()
+      if (panel.mode !== "tailscale")
+      tailscaleView.reset()
     }
   }
 
@@ -722,7 +771,7 @@ PanelWindow {
     command: ["hyprctl", "cursorpos", "-j"]
     stdout: StdioCollector {
       onStreamFinished: {
-        if (!panel.pillCloseHover || panel.mode !== "closed")
+        if (panel.mode !== "closed")
           return
         if (panel.pillHovered) {
           pillCloseHoverTimer.stop()
@@ -737,13 +786,15 @@ PanelWindow {
           const monW = panel.width > 0 ? panel.width : (panel.screen?.width ?? 1920)
           const left = monX + (monW - 500) / 2
           const right = left + 500
-          const top = monY + 8
-          const bottom = top + 100
+          const top = monY
+          const bottom = top + 112
           if (pos.x >= left && pos.x <= right && pos.y >= top && pos.y <= bottom) {
-            pillCloseHoverTimer.interval = 180
+            panel.pillCloseHover = true
+            pillCloseHoverTimer.interval = 90
             pillCloseHoverTimer.restart()
           } else {
             panel.pillCloseHover = false
+            panel.pillZoneHovered = false
           }
         } catch (e) {
           panel.pillCloseHover = false
@@ -981,7 +1032,21 @@ PanelWindow {
 
   Process {
     id: gsrProc
-    onExited: panel.recordElapsedSec = 0
+    onExited: (exitCode, exitStatus) => {
+      panel.recordElapsedSec = 0
+      if (exitCode !== 0 && exitCode !== 130 && exitCode !== 143) {
+        gsrErrNotifyProc.running = false
+        gsrErrNotifyProc.running = true
+      }
+    }
+  }
+
+  Process {
+    id: gsrErrNotifyProc
+    command: [
+      "/bin/sh", "-c",
+      "log=\"${XDG_RUNTIME_DIR:-/tmp}/qs-gsr.log\"; msg=$(tail -n 1 \"$log\" 2>/dev/null || echo 'Recording stopped unexpectedly'); command -v notify-send >/dev/null && notify-send -a 'Screen Record' -t 5000 'Recording failed' \"$msg\" || true"
+    ]
   }
 
   Process {
@@ -1001,21 +1066,46 @@ PanelWindow {
     nightLightProc.running = true
   }
 
-  function startRecording(desktopAudio: bool, micAudio: bool): void {
+  property string pendingRecMode: "full"
+  property string pendingRecWinAddr: ""
+
+  Timer {
+    id: recordDelay
+    interval: 340
+    repeat: false
+    onTriggered: panel.runRecording(panel.recordDesktopAudio, panel.recordMicAudio, panel.pendingRecMode, panel.pendingRecWinAddr)
+  }
+
+  function startRecording(desktopAudio: bool, micAudio: bool, recMode: string, windowAddr: string): void {
     panel.recordDesktopAudio = desktopAudio
     panel.recordMicAudio = micAudio
+    if (gsrProc.running)
+    return
+    panel.pendingRecMode = (recMode === "region" || recMode === "window") ? recMode : "full"
+    panel.pendingRecWinAddr = windowAddr || ""
+    panel.recordElapsedSec = 0
+    if (panel.mode !== "closed") {
+      panel.mode = "closed"
+      recordDelay.restart()
+    } else {
+      panel.runRecording(desktopAudio, micAudio, panel.pendingRecMode, panel.pendingRecWinAddr)
+    }
+  }
+
+  function runRecording(desktopAudio: bool, micAudio: bool, recMode: string, windowAddr: string): void {
     if (gsrProc.running)
     return
     panel.recordElapsedSec = 0
     gsrProc.command = [
       "/bin/sh", "-c",
-      "\"$HOME/.config/quickshell/scripts/record.sh\" start \"$1\" \"$2\"",
+      "s=\"$HOME/.config/quickshell/scripts/record.sh\"; [ -x \"$s\" ] || s=\"$HOME/dotfiles/.config/quickshell/scripts/record.sh\"; exec \"$s\" start \"$1\" \"$2\" \"$3\" \"$4\"",
       "qs-rec-start",
       desktopAudio ? "1" : "0",
-      micAudio ? "1" : "0"
+      micAudio ? "1" : "0",
+      recMode,
+      windowAddr
     ]
     gsrProc.running = true
-    panel.mode = "closed"
   }
 
   function stopRecording(): void {
@@ -1023,16 +1113,48 @@ PanelWindow {
     panel.mode = "closed"
     gsrStopProc.command = [
       "/bin/sh", "-c",
-      "\"$HOME/.config/quickshell/scripts/record.sh\" stop"
+      "s=\"$HOME/.config/quickshell/scripts/record.sh\"; [ -x \"$s\" ] || s=\"$HOME/dotfiles/.config/quickshell/scripts/record.sh\"; exec \"$s\" stop"
     ]
     gsrStopProc.running = false
     gsrStopProc.running = true
   }
 
   property string pendingScreenshotMode: "region"
+  property bool screenshotSelecting: false
+  property bool pendingFullAfterCancel: false
 
   Process {
     id: screenshotProc
+    onExited: {
+      shotPickerTimer.stop()
+      panel.screenshotSelecting = false
+      if (panel.pendingFullAfterCancel) {
+        panel.pendingFullAfterCancel = false
+        fullShotDelay.restart()
+      }
+    }
+  }
+
+  Process {
+    id: shotCancelProc
+    command: ["pkill", "-x", "slurp"]
+  }
+
+  Timer {
+    id: shotPickerTimer
+    interval: 100
+    repeat: false
+    onTriggered: {
+      if (screenshotProc.running && !panel.pendingFullAfterCancel)
+        panel.screenshotSelecting = true
+    }
+  }
+
+  Timer {
+    id: fullShotDelay
+    interval: 180
+    repeat: false
+    onTriggered: panel.runScreenshot("full")
   }
 
   Timer {
@@ -1052,15 +1174,34 @@ PanelWindow {
     }
   }
 
+  function takeFullFromPicker(): void {
+    panel.pendingFullAfterCancel = true
+    panel.screenshotSelecting = false
+    shotPickerTimer.stop()
+    if (screenshotProc.running) {
+      shotCancelProc.running = false
+      shotCancelProc.running = true
+    } else {
+      panel.pendingFullAfterCancel = false
+      fullShotDelay.restart()
+    }
+  }
+
   function runScreenshot(mode: string): void {
+    shotPickerTimer.stop()
+    panel.screenshotSelecting = false
+    if (mode !== "region")
+      panel.pendingFullAfterCancel = false
     screenshotProc.command = [
       "/bin/sh", "-c",
-      "\"$HOME/.config/quickshell/scripts/screenshot.sh\" \"$1\"",
+      "s=\"$HOME/.config/quickshell/scripts/screenshot.sh\"; [ -x \"$s\" ] || s=\"$HOME/dotfiles/.config/quickshell/scripts/screenshot.sh\"; exec \"$s\" \"$1\"",
       "qs-screenshot",
       mode
     ]
     screenshotProc.running = false
     screenshotProc.running = true
+    if (mode === "region")
+      shotPickerTimer.restart()
   }
 
   IpcHandler {
@@ -1113,6 +1254,24 @@ PanelWindow {
   }
 
   IpcHandler {
+    target: "tailscale"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "tailscale" ? "closed" : "tailscale")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "tailscale"
+    }
+    function close(): void {
+      if (panel.mode === "tailscale")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
     target: "resources"
     function toggle(): void {
       if (panel.authOpen)
@@ -1150,10 +1309,22 @@ PanelWindow {
     id: backdrop
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton | Qt.RightButton
-    onClicked: {
-      if (panel.authOpen)
-      polkitView.focusInput()
-      else
+    hoverEnabled: panel.open
+    onPositionChanged: (mouse) => {
+      const left = (backdrop.width - 500) / 2
+      const right = left + 500
+      panel.pillZoneHovered = mouse.x >= left && mouse.x <= right && mouse.y >= 0 && mouse.y <= 112
+    }
+    onClicked: (mouse) => {
+      if (panel.authOpen) {
+        polkitView.focusInput()
+        return
+      }
+      const left = (backdrop.width - 500) / 2
+      const right = left + 500
+      const inPillZone = mouse.x >= left && mouse.x <= right && mouse.y >= 0 && mouse.y <= 112
+      panel.pillZoneHovered = inPillZone
+      panel.pillCloseHover = inPillZone
       panel.mode = "closed"
     }
     onWheel: (wheel) => {
@@ -1163,22 +1334,6 @@ PanelWindow {
       themeView.handleWheel(wheel)
       else if (panel.mode === "calendar")
       calendarView.handleWheel(wheel)
-    }
-  }
-
-  // Passive hover tracker over the expanded pill area while any panel or toast is open,
-  // so the pill stays synced and closing over the pill morphs back to hovered state.
-  Item {
-    z: 10
-    anchors.top: parent.top
-    anchors.topMargin: 12
-    anchors.horizontalCenter: parent.horizontalCenter
-    width: 500
-    height: 100
-    HoverHandler {
-      id: pillZoneHover
-      enabled: panel.open
-      onHoveredChanged: panel.pillZoneHovered = hovered
     }
   }
 
@@ -1198,6 +1353,63 @@ PanelWindow {
         duration: launchHBehavior.targetValue < card.launchH ? 320 : 200
         easing.type: Easing.InOutCubic
       }
+    }
+    // Animate dynamic per-view dimensions on proxy properties instead of
+    // placing Behavior directly on card.width/height, which breaks Qt 6
+    // State/PropertyChanges restoration of the pill bindings after the first open.
+    property real controlW: controlView.cardW
+    Behavior on controlW {
+      enabled: !card.morphing && panel.mode === "control"
+      NumberAnimation { duration: 260; easing.type: Easing.InOutCubic }
+    }
+    property real controlH: controlView.cardH
+    Behavior on controlH {
+      enabled: !card.morphing && panel.mode === "control"
+      NumberAnimation { duration: 240; easing.type: Easing.InOutCubic }
+    }
+    property real tailscaleH: tailscaleView.cardH
+    Behavior on tailscaleH {
+      enabled: !card.morphing && panel.mode === "tailscale"
+      NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
+    property real todoH: todoView.cardH
+    Behavior on todoH {
+      enabled: !card.morphing && panel.mode === "todo"
+      NumberAnimation { duration: 240; easing.type: Easing.InOutCubic }
+    }
+    property real polkitW: polkitView.promptWidth
+    Behavior on polkitW {
+      enabled: !card.morphing && panel.authOpen
+      NumberAnimation {
+        duration: 300
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.25, 0.80, 0.30, 1.0, 1.0, 1.0]
+      }
+    }
+    property real notifW: notifView.cardW
+    Behavior on notifW {
+      enabled: !card.morphing && panel.mode === "notification"
+      NumberAnimation { duration: 260; easing.type: Easing.InOutCubic }
+    }
+    property real notifH: notifView.cardH
+    Behavior on notifH {
+      enabled: !card.morphing && panel.mode === "notification"
+      NumberAnimation { duration: 240; easing.type: Easing.InOutCubic }
+    }
+    property real mediaToastW: mediaToastView.cardW
+    Behavior on mediaToastW {
+      enabled: !card.morphing && panel.mode === "mediaToast"
+      NumberAnimation { duration: 260; easing.type: Easing.InOutCubic }
+    }
+    property real launchToastW: launchToastView.cardW
+    Behavior on launchToastW {
+      enabled: !card.morphing && panel.mode === "launchToast"
+      NumberAnimation { duration: 260; easing.type: Easing.InOutCubic }
+    }
+    property real osdW: osdView.cardW
+    Behavior on osdW {
+      enabled: !card.morphing && panel.mode === "osd"
+      NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 0.75 }
     }
     property bool morphing: false
 
@@ -1249,18 +1461,6 @@ PanelWindow {
     border.width: 1
 
     Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
-    Behavior on width {
-      enabled: !card.morphing && (panel.authOpen || panel.nonBlockingOpen || panel.mode === "control")
-      NumberAnimation {
-        duration: panel.mode === "osd" ? 280 : ((panel.nonBlockingOpen || panel.mode === "control") ? 260 : 150)
-        easing.type: panel.mode === "osd" ? Easing.OutBack : ((panel.nonBlockingOpen || panel.mode === "control") ? Easing.InOutCubic : Easing.OutQuint)
-        easing.overshoot: 0.75
-      }
-    }
-    Behavior on height {
-      enabled: !card.morphing && (panel.nonBlockingOpen || panel.mode === "control" || panel.mode === "todo")
-      NumberAnimation { duration: 240; easing.type: Easing.InOutCubic }
-    }
 
     state: {
     if (panel.mode === "closed")
@@ -1312,8 +1512,8 @@ PanelWindow {
       State {
         name: "control"
         PropertyChanges {
-          card.width: controlView.cardW
-          card.height: controlView.cardH
+          card.width: card.controlW
+          card.height: card.controlH
           card.radius: 24
           card.opacity: 1
           controlView.opacity: 1
@@ -1370,10 +1570,22 @@ PanelWindow {
         }
       },
       State {
+        name: "tailscale"
+        PropertyChanges {
+          card.width: tailscaleView.cardW
+          card.height: card.tailscaleH
+          card.radius: 24
+          card.opacity: 1
+          tailscaleView.opacity: 1
+          tailscaleView.scale: 1.0
+          tailscaleSlide.y: 0
+        }
+      },
+      State {
         name: "todo"
         PropertyChanges {
           card.width: todoView.cardW
-          card.height: todoView.cardH
+          card.height: card.todoH
           card.radius: 24
           card.opacity: 1
           todoView.opacity: 1
@@ -1384,7 +1596,8 @@ PanelWindow {
       State {
         name: "polkit"
         PropertyChanges {
-          card.width: polkitView.promptWidth
+          card.width: card.polkitW
+          card.height: 40
           card.radius: 20
           card.opacity: 1
           polkitView.opacity: 1
@@ -1395,7 +1608,8 @@ PanelWindow {
       State {
         name: "wifipass"
         PropertyChanges {
-          card.width: polkitView.promptWidth
+          card.width: card.polkitW
+          card.height: 40
           card.radius: 20
           card.opacity: 1
           polkitView.opacity: 1
@@ -1406,8 +1620,8 @@ PanelWindow {
       State {
         name: "notification"
         PropertyChanges {
-          card.width: notifView.cardW
-          card.height: notifView.cardH
+          card.width: card.notifW
+          card.height: card.notifH
           card.radius: 24
           card.opacity: 1
           notifView.opacity: 1
@@ -1418,7 +1632,7 @@ PanelWindow {
       State {
         name: "mediaToast"
         PropertyChanges {
-          card.width: mediaToastView.cardW
+          card.width: card.mediaToastW
           card.height: mediaToastView.cardH
           card.radius: 23
           card.opacity: 1
@@ -1430,7 +1644,7 @@ PanelWindow {
       State {
         name: "launchToast"
         PropertyChanges {
-          card.width: launchToastView.cardW
+          card.width: card.launchToastW
           card.height: launchToastView.cardH
           card.radius: 23
           card.opacity: 1
@@ -1442,7 +1656,7 @@ PanelWindow {
       State {
         name: "osd"
         PropertyChanges {
-          card.width: osdView.cardW
+          card.width: card.osdW
           card.height: osdView.cardH
           card.radius: 23
           card.opacity: 1
@@ -1464,14 +1678,8 @@ PanelWindow {
             NumberAnimation {
               target: card
               properties: "width,height,radius"
-              duration: panel.pillHovered ? 220 : 120
+              duration: panel.openedFromHover ? 220 : 120
               easing.type: Easing.InOutCubic
-            }
-            NumberAnimation {
-              target: card
-              property: "opacity"
-              duration: 45
-              easing.type: Easing.OutCubic
             }
             NumberAnimation {
               target: polkitView
@@ -1505,15 +1713,9 @@ PanelWindow {
             NumberAnimation {
               target: card
               properties: "width,height,radius"
-              duration: 210
-              easing.type: Easing.OutBack
+              duration: panel.openedFromHover ? 240 : 210
+              easing.type: panel.openedFromHover ? Easing.InOutCubic : Easing.OutBack
               easing.overshoot: 0.65
-            }
-            NumberAnimation {
-              target: card
-              property: "opacity"
-              duration: 35
-              easing.type: Easing.OutCubic
             }
             NumberAnimation {
               target: osdView
@@ -1525,7 +1727,7 @@ PanelWindow {
               target: osdView
               property: "scale"
               duration: 210
-              easing.type: Easing.OutBack
+              easing.type: panel.openedFromHover ? Easing.OutCubic : Easing.OutBack
               easing.overshoot: 0.65
             }
             NumberAnimation {
@@ -1724,29 +1926,23 @@ PanelWindow {
               duration: 360
               easing.type: Easing.InOutCubic
             }
-            NumberAnimation {
-              target: card
-              property: "opacity"
-              duration: 45
-              easing.type: Easing.OutCubic
-            }
             SequentialAnimation {
               PauseAnimation { duration: 55 }
               ParallelAnimation {
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "opacity"
                   duration: 230
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "scale"
                   duration: 290
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
                   property: "y"
                   duration: 290
                   easing.type: Easing.OutCubic
@@ -1764,19 +1960,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 70
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 90
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 90
               easing.type: Easing.OutCubic
@@ -1811,19 +2007,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 180
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 240
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 240
               easing.type: Easing.OutCubic
@@ -1877,6 +2073,7 @@ PanelWindow {
       id: launcherView
       active: panel.mode === "launcher"
       appIconMap: panel.appIconMap
+      appsList: panel.appsList
       width: card.launchW
       height: card.launchH
       anchors.top: parent.top
@@ -1897,11 +2094,13 @@ PanelWindow {
     ControlCenterView {
       id: controlView
       active: panel.mode === "control"
+      caffeineEnabled: panel.caffeineEnabled
       nightLightEnabled: panel.nightLightEnabled
       recordingActive: panel.recordingActive
       recordElapsedSec: panel.recordElapsedSec
       recordDesktopAudio: panel.recordDesktopAudio
       recordMicAudio: panel.recordMicAudio
+      appIconMap: panel.appIconMap
       width: card.width
       height: card.height
       anchors.top: parent.top
@@ -1921,12 +2120,16 @@ PanelWindow {
         panel.mode = "wifipass"
         Qt.callLater(() => polkitView.focusInput())
       }
+      onToggleCaffeine: {
+        panel.caffeineEnabled = !panel.caffeineEnabled
+        panel.mode = "closed"
+      }
       onToggleNightLight: panel.toggleNightLight()
       onSetRecordAudio: (desktopAudio, micAudio) => {
         panel.recordDesktopAudio = desktopAudio
         panel.recordMicAudio = micAudio
       }
-      onStartRecording: (desktopAudio, micAudio) => panel.startRecording(desktopAudio, micAudio)
+      onStartRecording: (desktopAudio, micAudio, recMode, windowAddr) => panel.startRecording(desktopAudio, micAudio, recMode, windowAddr)
       onStopRecording: panel.stopRecording()
       onRequestScreenshot: (mode) => panel.takeScreenshot(mode)
     }
@@ -1945,7 +2148,11 @@ PanelWindow {
       transform: Translate { id: powerSlide; y: 10 }
       onRequestClose: panel.mode = "closed"
       onRequestLock: panel.requestLock()
-      onToggleCaffeine: panel.caffeineEnabled = !panel.caffeineEnabled
+      onRequestLogout: panel.requestLogout()
+      onToggleCaffeine: {
+        panel.caffeineEnabled = !panel.caffeineEnabled
+        panel.mode = "closed"
+      }
     }
 
     PowerProfileView {
@@ -1987,6 +2194,20 @@ PanelWindow {
       visible: opacity > 0
       scale: 0.94
       transform: Translate { id: resourceSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+    }
+
+    TailscaleView {
+      id: tailscaleView
+      active: panel.mode === "tailscale"
+      width: tailscaleView.cardW
+      height: panel.mode === "tailscale" ? Math.max(card.height, tailscaleView.cardH) : tailscaleView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: tailscaleSlide; y: 10 }
       onRequestClose: panel.mode = "closed"
     }
 

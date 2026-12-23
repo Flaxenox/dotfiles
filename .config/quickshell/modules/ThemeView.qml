@@ -176,9 +176,28 @@ Item {
                     if (!Array.isArray(arr))
                         return
                     const prevPath = view.selectedThemeObj ? view.selectedThemeObj.path : ""
-                    themeModel.clear()
-                    for (let i = 0; i < arr.length; i++)
-                        themeModel.append(arr[i])
+                    // Update in-place instead of calling clear(), which collapsed
+                    // implicitHeight and slammed themeScroll.contentY to 0 mid-morph.
+                    let same = (themeModel.count === arr.length)
+                    if (same) {
+                        for (let i = 0; i < arr.length; i++) {
+                            const cur = themeModel.get(i)
+                            const nxt = arr[i]
+                            if (!cur || !nxt || cur.path !== nxt.path || cur.name !== nxt.name || cur.primary !== nxt.primary) {
+                                same = false
+                                break
+                            }
+                        }
+                    }
+                    if (!same) {
+                        const common = Math.min(themeModel.count, arr.length)
+                        for (let i = 0; i < common; i++)
+                            themeModel.set(i, arr[i])
+                        while (themeModel.count > arr.length)
+                            themeModel.remove(themeModel.count - 1)
+                        for (let i = common; i < arr.length; i++)
+                            themeModel.append(arr[i])
+                    }
                     if (prevPath) {
                         for (let j = 0; j < themeModel.count; j++) {
                             if (themeModel.get(j).path === prevPath) {
@@ -444,6 +463,10 @@ Item {
                                 if (hovered)
                                     view.selectedIndex = themeCard.index
                             }
+                            onPointChanged: {
+                                if (hovered && view.selectedIndex !== themeCard.index)
+                                    view.selectedIndex = themeCard.index
+                            }
                         }
 
                         MouseArea {
@@ -469,7 +492,7 @@ Item {
                 border.width: 1.5
                 border.color: Qt.rgba(accent.r, accent.g, accent.b, 0.72)
 
-                Behavior on y { enabled: view.active; NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 0.7 } }
+                Behavior on y { enabled: view.active; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
             }

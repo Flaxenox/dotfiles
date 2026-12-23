@@ -10,12 +10,7 @@ alias grep='grep --color=auto'
 PS1='[\u@\h \W]\$ '
 
 # Added by Antigravity CLI installer
-export PATH="/home/flaxenox/.local/bin:$PATH"
-
-# If not running interactively, don't do anything
-[[ $- != *i* ]] && return
-
-export PATH="/home/flaxenox/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 export EDITOR="nvim"
 
 # Better command history
@@ -38,7 +33,7 @@ eval "$(zoxide init bash)"
 eval "$(starship init bash)"
 
 # opencode
-export PATH=/home/flaxenox/.opencode/bin:$PATH
+export PATH="$HOME/.opencode/bin:$PATH"
 
 # Route sudo / paru / ssh / git password prompts in Kitty to the Quickshell pill
 if [[ -x "$HOME/.config/quickshell/scripts/askpass.sh" ]]; then

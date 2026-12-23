@@ -12,6 +12,7 @@ Item {
 
     signal requestClose()
     signal requestLock()
+    signal requestLogout()
     signal toggleCaffeine()
 
     readonly property real cardW: 400
@@ -53,7 +54,8 @@ Item {
         } else if (act === "shutdown") {
             poweroffProc.running = true
         } else if (act === "logout") {
-            logoutProc.running = true
+            view.requestLogout()
+            logoutDelayTimer.restart()
         }
     }
 
@@ -79,6 +81,13 @@ Item {
         onTriggered: suspendProc.running = true
     }
 
+    Timer {
+        id: logoutDelayTimer
+        interval: 380
+        repeat: false
+        onTriggered: logoutProc.running = true
+    }
+
     Process {
         id: suspendProc
         command: ["systemctl", "suspend"]
@@ -93,10 +102,12 @@ Item {
         id: poweroffProc
         command: ["systemctl", "poweroff"]
     }
-//todo make this logout seamless like the login greetd
     Process {
         id: logoutProc
-        command: [""]
+        command: [
+            "/bin/sh", "-c",
+            "hyprctl clients -j | python3 -c 'import json,subprocess,sys; [subprocess.run([\"hyprctl\",\"dispatch\",\"hl.dsp.window.close({ window = \\\"address:\" + c[\"address\"] + \"\\\" })\"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for c in json.load(sys.stdin) if c.get(\"address\")]'; hyprctl dispatch 'hl.dsp.focus({ workspace = 1 })' >/dev/null 2>&1 || true"
+        ]
     }
 
     Item {
@@ -208,7 +219,7 @@ Item {
             border.width: 1
             border.color: Qt.rgba(tileTrack.activeAccent.r, tileTrack.activeAccent.g, tileTrack.activeAccent.b, 0.65)
 
-            Behavior on x { enabled: view.active; NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 0.7 } }
+            Behavior on x { enabled: view.active; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
             Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
         }
@@ -234,6 +245,10 @@ Item {
                     HoverHandler {
                         onHoveredChanged: {
                             if (hovered)
+                                view.selectedIndex = tileItem.index
+                        }
+                        onPointChanged: {
+                            if (hovered && view.selectedIndex !== tileItem.index)
                                 view.selectedIndex = tileItem.index
                         }
                     }

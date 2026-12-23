@@ -23,6 +23,7 @@ hl.bind(mainMod .. " + CTRL + T", hl.dsp.exec_cmd("quickshell ipc call theme tog
 hl.bind(mainMod .. " + CTRL + C", hl.dsp.exec_cmd("quickshell ipc call control toggle"))
 hl.bind(mainMod .. " + CTRL + P", hl.dsp.exec_cmd("quickshell ipc call powerprofile toggle"))
 hl.bind(mainMod .. " + CTRL + R", hl.dsp.exec_cmd("quickshell ipc call resources toggle"))
+hl.bind(mainMod .. " + CTRL + I", hl.dsp.exec_cmd("quickshell ipc call tailscale toggle"))
 hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd("quickshell ipc call power toggle"))
 hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd("quickshell ipc call launcher toggle"))
 hl.bind(mainMod .. " + CTRL + L", hl.dsp.exec_cmd("quickshell ipc call todo toggle"))

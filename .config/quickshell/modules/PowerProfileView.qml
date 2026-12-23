@@ -228,7 +228,7 @@ Item {
             border.width: 1
             border.color: Qt.rgba(tileTrack.selectedAccent.r, tileTrack.selectedAccent.g, tileTrack.selectedAccent.b, 0.65)
 
-            Behavior on x { enabled: view.active; NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 0.7 } }
+            Behavior on x { enabled: view.active; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
             Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
         }
@@ -258,6 +258,10 @@ Item {
                         enabled: tileItem.available
                         onHoveredChanged: {
                             if (hovered)
+                                view.selectedIndex = tileItem.index
+                        }
+                        onPointChanged: {
+                            if (hovered && view.selectedIndex !== tileItem.index)
                                 view.selectedIndex = tileItem.index
                         }
                     }

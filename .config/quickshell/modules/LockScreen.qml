@@ -17,6 +17,8 @@ PanelWindow {
     property bool externalLocked: false
     property bool capturing: false
     property bool scReady: false
+    property bool useWallpaperGlass: false
+    property string wallpaperPath: ""
     property bool active: false
     property bool locked: false
     property bool authenticating: false
@@ -88,10 +90,35 @@ PanelWindow {
         }
     }
 
+    FileView {
+        id: wallPathFile
+        path: (Quickshell.env("HOME") ?? "") + "/.cache/quickshell_wall"
+        blockLoading: true
+        printErrors: false
+    }
+
+    function lockForLogout(): void {
+        if (lockPanel.locked || lockPanel.active || lockPanel.capturing)
+            return
+        lockPanel.locking()
+        lockPanel.useWallpaperGlass = true
+        lockPanel.wallpaperPath = (wallPathFile.text() ?? "").trim()
+        lockPanel.unlocking = false
+        lockPanel.entered = false
+        lockPanel.authError = false
+        lockPanel.authenticating = false
+        lockPanel.submittedPassword = ""
+        lockPanel.scReady = false
+        passwordInput.text = ""
+        dotsRow.sync()
+        lockPanel.engageLock(lockPanel.wallpaperPath !== "")
+    }
+
     function lock(): void {
         if (lockPanel.locked || lockPanel.active || lockPanel.capturing)
             return
         lockPanel.locking()
+        lockPanel.useWallpaperGlass = false
         lockPanel.unlocking = false
         lockPanel.entered = false
         lockPanel.authError = false
@@ -156,6 +183,7 @@ PanelWindow {
         lockPanel.active = false
         lockPanel.capturing = false
         lockPanel.scReady = false
+        lockPanel.useWallpaperGlass = false
         lockPanel.unlocking = false
         lockPanel.entered = false
         lockPanel.authError = false
@@ -283,7 +311,7 @@ PanelWindow {
         Loader {
             id: scLoader
             anchors.fill: parent
-            active: lockPanel.capturing || lockPanel.active
+            active: !lockPanel.useWallpaperGlass && (lockPanel.capturing || lockPanel.active)
             sourceComponent: ScreencopyView {
                 captureSource: lockPanel.screen
                 paintCursor: false
@@ -313,9 +341,29 @@ PanelWindow {
         id: rawGlassBlur
         anchors.fill: parent
 
+        Image {
+            id: lockWallpaperImg
+            anchors.fill: parent
+            z: -1
+            visible: lockPanel.useWallpaperGlass && lockPanel.wallpaperPath !== ""
+            source: (lockPanel.useWallpaperGlass && lockPanel.wallpaperPath !== "") ? ("file://" + lockPanel.wallpaperPath) : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: false
+            smooth: true
+            onStatusChanged: {
+                if (status === Image.Ready && lockPanel.useWallpaperGlass && lockPanel.active) {
+                    Qt.callLater(() => {
+                        glassBlurTex.scheduleUpdate()
+                        Qt.callLater(() => glassBgCrop.scheduleUpdate())
+                    })
+                }
+            }
+        }
+
         MultiEffect {
             anchors.fill: parent
-            source: scHiddenTex
+            source: lockPanel.useWallpaperGlass ? lockWallpaperImg : scHiddenTex
             visible: lockPanel.scReady
             blurEnabled: true
             blur: 1.0
@@ -603,7 +651,7 @@ PanelWindow {
         y: restY
 
         readonly property real restY: (lockPanel.height - height) / 2
-        readonly property real pillY: (pill.y + pill.height / 2) - height / 2
+        readonly property real pillY: (pill.y + pill.height / 2) - height / 2 - (lockPanel.onBattery ? 2.5 : 0)
         readonly property real pillStartScale: bigClock.fontSize > 0 ? (18 / bigClock.fontSize) : 0.05
 
         onXChanged: if (lockPanel.scReady) Qt.callLater(() => glassBgCrop.scheduleUpdate())
@@ -615,7 +663,7 @@ PanelWindow {
             id: maskClock
             anchors.centerIn: parent
             fontFamily: "Gabarito"
-            fontWeight: Font.ExtraBold
+            fontWeight: Font.Black
             fontSize: bigClock.fontSize
             color: "#ffffff"
             onTimeStrChanged: {
@@ -673,7 +721,7 @@ PanelWindow {
             id: bigClock
             anchors.centerIn: parent
             fontFamily: "Gabarito"
-            fontWeight: Font.ExtraBold
+            fontWeight: Font.Black
             fontSize: Math.round(lockPanel.width * 0.20)
             color: Colors.primary
             opacity: 0.28
@@ -744,14 +792,15 @@ PanelWindow {
             radius: height / 2
             color: "#1e2019"
             clip: true
-            border.width: 1
+            border.width: lockPanel.authError ? 1 : 0
             border.color: lockPanel.authError ? "#f38ba8" : "transparent"
             transform: Translate { id: islandShake; x: 0 }
 
             Behavior on width {
                 NumberAnimation {
-                    duration: lockPanel.unlocking ? 240 : 150
-                    easing.type: lockPanel.unlocking ? Easing.InOutCubic : Easing.OutQuint
+                    duration: lockPanel.unlocking ? 240 : 300
+                    easing.type: lockPanel.unlocking ? Easing.InOutCubic : Easing.BezierSpline
+                    easing.bezierCurve: lockPanel.unlocking ? [0.42, 0.0, 0.58, 1.0, 1.0, 1.0] : [0.25, 0.80, 0.30, 1.0, 1.0, 1.0]
                 }
             }
             Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
@@ -773,19 +822,38 @@ PanelWindow {
 
             Item {
                 id: dotsRow
-                anchors.centerIn: parent
-                width: 0
+                property double nextSpawnMs: 0
+                readonly property real totalW: dotModel.count * island.dotStep
+                anchors.verticalCenter: parent.verticalCenter
+                x: (pill.width - dotsRow.totalW) / 2
+                width: dotsRow.totalW
                 height: pill.height
                 opacity: lockPanel.unlocking ? 0 : 1
                 scale: lockPanel.unlocking ? 0.75 : 1
 
+                Behavior on x {
+                    NumberAnimation {
+                        duration: 300
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.25, 0.80, 0.30, 1.0, 1.0, 1.0]
+                    }
+                }
                 Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.InOutCubic } }
                 Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.InOutCubic } }
 
                 function sync(): void {
                     const n = passwordInput.text.length
+                    if (n === 0)
+                        dotsRow.nextSpawnMs = 0
                     while (dotModel.count > n) dotModel.remove(dotModel.count - 1)
-                    while (dotModel.count < n) dotModel.append({})
+                    while (dotModel.count < n) {
+                        const now = Date.now()
+                        const minGap = 42
+                        const startAt = Math.max(now, dotsRow.nextSpawnMs)
+                        const delay = Math.min(140, Math.max(0, Math.round(startAt - now)))
+                        dotsRow.nextSpawnMs = startAt + minGap
+                        dotModel.append({ entryDelay: delay })
+                    }
                 }
 
                 ListModel { id: dotModel }
@@ -795,36 +863,16 @@ PanelWindow {
                     delegate: Item {
                         id: dotSlot
                         required property int index
-                        readonly property int total: dotModel.count
-                        x: (index - (total - 1) / 2) * island.dotStep - width / 2
+                        required property int entryDelay
+                        x: dotSlot.index * island.dotStep
                         width: island.dotStep
                         height: pill.height
 
-                        Behavior on x { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-
-                        Text {
-                            id: dot
+                        PasswordDot {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            y: (parent.height - height) / 2
-                            text: "•"
-                            font.family: "Gabarito"
-                            font.weight: Font.Bold
-                            font.pixelSize: 26
-                            color: Colors.secondary
-                            transformOrigin: Item.Center
-                            opacity: 0
-                            scale: 0.2
-                            transform: Translate { id: dotJump; x: 12; y: 14 }
-
-                            Component.onCompleted: dotIn.start()
-
-                            ParallelAnimation {
-                                id: dotIn
-                                NumberAnimation { target: dot; property: "opacity"; from: 0; to: 1; duration: 120; easing.type: Easing.OutCubic }
-                                NumberAnimation { target: dot; property: "scale"; from: 0.2; to: 1.0; duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.4 }
-                                NumberAnimation { target: dotJump; property: "y"; from: 14; to: 0; duration: 300; easing.type: Easing.OutQuint }
-                                NumberAnimation { target: dotJump; property: "x"; from: 12; to: 0; duration: 300; easing.type: Easing.OutQuint }
-                            }
+                            height: parent.height
+                            dotColor: Colors.secondary
+                            entryDelay: dotSlot.entryDelay
                         }
                     }
                 }

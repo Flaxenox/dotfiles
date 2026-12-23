@@ -92,22 +92,32 @@ Item {
         }
     }
 
-    // Smooth sliding active capsule (vscode-animations 300ms curve, pure x translation)
+    // Smooth sliding & stretching active capsule synced with Hyprland's wsSlide curve
     Rectangle {
         id: activePill
         visible: root.activeIndex >= 0
+        readonly property real targetX: root.activeIndex >= 0 ? root.activeIndex * root.step : 0
+        property real leadX: targetX
+        property real trailX: targetX
         anchors.verticalCenter: parent.verticalCenter
-        x: root.activeIndex >= 0 ? root.activeIndex * root.step : 0
-        width: root.pillWidth
+        x: Math.min(activePill.leadX, activePill.trailX)
+        width: root.pillWidth + Math.abs(activePill.leadX - activePill.trailX)
         height: root.dotSize
         radius: root.dotSize / 2
         color: Colors.secondary
 
-        Behavior on x {
+        Behavior on leadX {
             NumberAnimation {
-                duration: 300
+                duration: 240
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: [0.25, 0.1, 0.25, 1.0, 1.0, 1.0]
+                easing.bezierCurve: [0.16, 1.0, 0.3, 1.0, 1.0, 1.0]
+            }
+        }
+        Behavior on trailX {
+            NumberAnimation {
+                duration: 400
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: [0.16, 1.0, 0.3, 1.0, 1.0, 1.0]
             }
         }
     }

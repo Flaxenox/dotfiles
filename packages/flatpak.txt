@@ -1,0 +1,2 @@
+# Flatpak applications (one app ID per line, installed with flatpak)
+org.polymc.PolyMC

@@ -1,0 +1,7 @@
+# AUR packages (installed with paru)
+ttf-comic-mono-git
+vscodium-bin
+vscodium-bin-marketplace
+ttf-rubik-vf
+ttf-gabarito-git
+brave-origin-bin

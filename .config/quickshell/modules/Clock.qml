@@ -8,7 +8,7 @@ Row {
 
     property color color: Colors.secondary
     property string fontFamily: "Gabarito"
-    property int fontWeight: Font.ExtraBold
+    property int fontWeight: Font.Black
     property int fontSize: 18
     property string format: "HH:mm"
 

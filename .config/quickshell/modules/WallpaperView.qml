@@ -23,8 +23,27 @@ Item {
 
     onActiveChanged: {
         if (active) {
+            view.selectActiveWallpaper()
             stateReader.running = false
             stateReader.running = true
+        }
+    }
+
+    function selectActiveWallpaper(): void {
+        if (!view.activePath || wallModel.count === 0)
+            return
+        for (let i = 0; i < wallModel.count; i++) {
+            const p = wallModel.get(i, "filePath") || ""
+            if (p === view.activePath) {
+                if (wallPathView.currentIndex !== i) {
+                    const prevDur = wallPathView.highlightMoveDuration
+                    wallPathView.highlightMoveDuration = 0
+                    wallPathView.currentIndex = i
+                    wallPathView.positionViewAtIndex(i, PathView.Center)
+                    Qt.callLater(() => { wallPathView.highlightMoveDuration = prevDur })
+                }
+                return
+            }
         }
     }
 
@@ -177,8 +196,11 @@ Item {
         running: true
         stdout: SplitParser {
             onRead: (line) => {
-                if (line.trim() !== "")
+                if (line.trim() !== "") {
                     view.activePath = line.trim()
+                    if (view.active)
+                        view.selectActiveWallpaper()
+                }
             }
         }
     }
@@ -189,7 +211,10 @@ Item {
         nameFilters: ["*.png", "*.jpg", "*.jpeg", "*.webp"]
         showDirs: false
         sortField: FolderListModel.Name
-        onCountChanged: view.updatePreview()
+        onCountChanged: {
+            view.selectActiveWallpaper()
+            view.updatePreview()
+        }
     }
 
     MouseArea {
@@ -248,7 +273,7 @@ Item {
         anchors.rightMargin: 12
 
         clip: true
-        interactive: false
+        interactive: true
         model: wallModel
         focus: view.active
         cacheItemCount: 8
@@ -260,7 +285,7 @@ Item {
         preferredHighlightBegin: 0.5
         preferredHighlightEnd: 0.5
         highlightRangeMode: PathView.StrictlyEnforceRange
-        highlightMoveDuration: 300
+        highlightMoveDuration: 220
 
         path: Path {
             startX: wallPathView.width / 2 - wallPathView.span / 2
@@ -313,18 +338,22 @@ Item {
 
             width: 224
             height: wallPathView.height
-            z: thumbWrap.isSelected ? 2 : 1
+            z: thumbWrap.isSelected ? 3 : (thumbHover.hovered ? 2 : 1)
             scale: PathView.cardScale
-            opacity: PathView.cardOpacity
+            opacity: !thumbWrap.isSelected && thumbHover.hovered ? Math.max(PathView.cardOpacity, 0.9) : PathView.cardOpacity
 
             ClippingRectangle {
                 anchors.fill: parent
                 anchors.margins: 2
                 radius: 16
                 color: Colors.surfaceAlt
-                border.color: thumbWrap.isSelected ? view.previewHex : (thumbWrap.isCurrent ? Colors.secondary : Colors.border)
-                border.width: (thumbWrap.isCurrent || thumbWrap.isSelected) ? 2 : 1
-                Behavior on border.color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                scale: (!thumbWrap.isSelected && thumbHover.hovered) ? 1.03 : 1.0
+                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                border.color: thumbWrap.isSelected
+                    ? view.previewHex
+                    : (thumbHover.hovered ? Colors.primary : (thumbWrap.isCurrent ? Colors.secondary : Colors.border))
+                border.width: (thumbWrap.isCurrent || thumbWrap.isSelected || thumbHover.hovered) ? 2 : 1
+                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                 Image {
                     anchors.fill: parent
@@ -336,14 +365,18 @@ Item {
                 }
             }
 
+            HoverHandler { id: thumbHover }
             MouseArea {
                 anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     if (wallPathView.currentIndex === thumbWrap.index)
                         view.applyIndex(thumbWrap.index)
                     else
                         wallPathView.currentIndex = thumbWrap.index
                 }
+                onDoubleClicked: view.applyIndex(thumbWrap.index)
             }
         }
     }

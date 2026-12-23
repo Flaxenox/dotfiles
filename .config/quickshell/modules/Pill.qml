@@ -87,11 +87,29 @@ PanelWindow {
   signal stopRecording()
   signal openControl()
   signal openCalendar()
-  readonly property alias hovered: hover.hovered
+  readonly property bool hovered: hitHover.hovered || hover.hovered
   // Force the pill to stay expanded while the overlay is covering it (so the
   // panel can hand back to the hovered pill without shrinking first).
   property bool hoverOverride: false
-  readonly property bool expanded: (hover.hovered || pillPanel.hoverOverride) && !pillPanel.fullscreenHidden
+  // Hold the pill's expanded state briefly while fading out on open so it
+  // never starts collapsing underneath the overlay before pillZoneHover updates.
+  property bool hideHoldExpanded: false
+  onWallpaperOpenChanged: {
+    if (pillPanel.wallpaperOpen) {
+      pillPanel.hideHoldExpanded = (pillPanel.hovered || pillPanel.hoverOverride) && !pillPanel.fullscreenHidden
+      hideHoldTimer.restart()
+    } else {
+      hideHoldTimer.stop()
+      pillPanel.hideHoldExpanded = false
+    }
+  }
+  Timer {
+    id: hideHoldTimer
+    interval: 45
+    repeat: false
+    onTriggered: pillPanel.hideHoldExpanded = false
+  }
+  readonly property bool expanded: (pillPanel.hovered || pillPanel.hoverOverride || pillPanel.hideHoldExpanded) && !pillPanel.fullscreenHidden
   // Live geometry of the pill card, used by IslandOverlay to morph from/into
   // exactly what is currently on screen (including mid-animation sizes).
   readonly property real cardWidth: pill.width
@@ -111,10 +129,30 @@ PanelWindow {
   Item {
     id: hoverHit
     anchors.top: parent.top
-    anchors.topMargin: 12
+    anchors.topMargin: 0
     anchors.horizontalCenter: parent.horizontalCenter
-    width: (pillPanel.fullscreenHidden || pillPanel.wallpaperOpen) ? 0 : pill.width
-    height: (pillPanel.fullscreenHidden || pillPanel.wallpaperOpen) ? 0 : pill.height
+    // Extend up to the very top screen edge (y=0) and slightly wider than idle
+    // so flicking the cursor to the top center opens the pill reliably.
+    width: (pillPanel.fullscreenHidden || pillPanel.wallpaperOpen) ? 0 : Math.max(pill.width + 24, 120)
+    height: (pillPanel.fullscreenHidden || pillPanel.wallpaperOpen) ? 0 : (pill.height + 12)
+
+    HoverHandler {
+      id: hitHover
+      enabled: !pillPanel.fullscreenHidden && !pillPanel.wallpaperOpen
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      enabled: !pillPanel.fullscreenHidden && !pillPanel.wallpaperOpen
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      cursorShape: Qt.PointingHandCursor
+      onClicked: (mouse) => {
+        if (mouse.button === Qt.RightButton)
+          pillPanel.openCalendar()
+        else
+          pillPanel.openControl()
+      }
+    }
   }
 
   Item {
@@ -149,7 +187,7 @@ PanelWindow {
     Behavior on idleWidth { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     clip: true
     opacity: pillPanel.wallpaperOpen ? 0 : 1
-    Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 60; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 30 : 60; easing.type: Easing.OutCubic } }
     anchors.top: parent.top
     anchors.topMargin: 12
     anchors.horizontalCenter: parent.horizontalCenter
@@ -170,13 +208,13 @@ PanelWindow {
         clockText.scale: 1.16
         batteryWrap.x: 36 + (clockText.width * 1.16 - batteryWrap.width) / 2
         batteryWrap.y: 15 + clockText.height * 1.16 + 1
-        dateText.opacity: pillPanel.wallpaperOpen ? 0 : 1
+        dateText.opacity: 1
         dateText.scale: 1.0
         dateSlide.y: 0
-        wsBar.opacity: pillPanel.wallpaperOpen ? 0 : 1
+        wsBar.opacity: 1
         wsBar.scale: 1.0
         wsSlide.y: 0
-        mediaBar.opacity: pillPanel.wallpaperOpen ? 0 : 1
+        mediaBar.opacity: 1
         mediaBar.scale: 1.0
         mediaSlide.x: 0
         mediaSlide.y: 0
@@ -442,8 +480,6 @@ PanelWindow {
           Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
           Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.InOutCubic } }
         }
-        opacity: pillPanel.wallpaperOpen ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 160; easing.type: Easing.OutCubic } }
       }
       Row {
         id: statusIndicatorsRow
@@ -451,13 +487,11 @@ PanelWindow {
         y: clockText.y + clockShift.y + (clockText.height * clockText.scale - height) / 2
         height: 20
         spacing: pillPanel.expanded ? 7 : 5
-        opacity: pillPanel.wallpaperOpen ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: pillPanel.wallpaperOpen ? 40 : 160; easing.type: Easing.OutCubic } }
 
         CaffeineIcon {
           id: pillCaffeine
           anchors.verticalCenter: parent.verticalCenter
-          anchors.verticalCenterOffset: -2
+          anchors.verticalCenterOffset: -3
           width: pillPanel.caffeineEnabled ? implicitWidth : 0
           active: pillPanel.caffeineEnabled
           animateSteam: pillPanel.caffeineEnabled && !pillPanel.wallpaperOpen

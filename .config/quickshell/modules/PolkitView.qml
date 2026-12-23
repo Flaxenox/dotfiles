@@ -246,18 +246,39 @@ Item {
             Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
         }
 
-        // Centered animated password dots (matches LockScreen.qml)
+        // Centered animated password dots: fixed dot spacing inside a single
+        // gliding container so rapid typing never bunches or pairs dots up.
         Item {
             id: dotsRow
-            anchors.centerIn: parent
-            width: 0
+            property double nextSpawnMs: 0
+            readonly property real totalW: dotModel.count * view.dotStep
+            anchors.verticalCenter: parent.verticalCenter
+            x: (promptPill.width - dotsRow.totalW) / 2
+            width: dotsRow.totalW
             height: promptPill.height
             visible: !view.showVisibleText && !view.submitting
 
+            Behavior on x {
+                NumberAnimation {
+                    duration: 300
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.25, 0.80, 0.30, 1.0, 1.0, 1.0]
+                }
+            }
+
             function sync(): void {
                 const n = passInput.text.length
+                if (n === 0)
+                    dotsRow.nextSpawnMs = 0
                 while (dotModel.count > n) dotModel.remove(dotModel.count - 1)
-                while (dotModel.count < n) dotModel.append({})
+                while (dotModel.count < n) {
+                    const now = Date.now()
+                    const minGap = 42
+                    const startAt = Math.max(now, dotsRow.nextSpawnMs)
+                    const delay = Math.min(140, Math.max(0, Math.round(startAt - now)))
+                    dotsRow.nextSpawnMs = startAt + minGap
+                    dotModel.append({ entryDelay: delay })
+                }
             }
 
             ListModel { id: dotModel }
@@ -267,35 +288,16 @@ Item {
                 delegate: Item {
                     id: dotSlot
                     required property int index
-                    readonly property int total: dotModel.count
-                    x: (index - (total - 1) / 2) * view.dotStep - width / 2
+                    required property int entryDelay
+                    x: dotSlot.index * view.dotStep
                     width: view.dotStep
                     height: promptPill.height
-                    Behavior on x { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
 
-                    Text {
-                        id: dot
+                    PasswordDot {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: (parent.height - height) / 2
-                        text: "•"
-                        font.family: "Gabarito"
-                        font.weight: Font.Bold
-                        font.pixelSize: 26
-                        color: Colors.secondary
-                        transformOrigin: Item.Center
-                        opacity: 0
-                        scale: 0.2
-                        transform: Translate { id: dotJump; x: 10; y: 12 }
-
-                        Component.onCompleted: dotIn.start()
-
-                        ParallelAnimation {
-                            id: dotIn
-                            NumberAnimation { target: dot; property: "opacity"; from: 0; to: 1; duration: 120; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: dot; property: "scale"; from: 0.2; to: 1.0; duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.35 }
-                            NumberAnimation { target: dotJump; property: "y"; from: 12; to: 0; duration: 280; easing.type: Easing.OutQuint }
-                            NumberAnimation { target: dotJump; property: "x"; from: 10; to: 0; duration: 280; easing.type: Easing.OutQuint }
-                        }
+                        height: parent.height
+                        dotColor: Colors.secondary
+                        entryDelay: dotSlot.entryDelay
                     }
                 }
             }

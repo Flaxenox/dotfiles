@@ -9,6 +9,7 @@ Item {
 
     required property bool active
     property var appIconMap: ({})
+    property var appsList: []
     signal requestClose()
     signal appLaunched(string appName, string appIcon, string appId)
 
@@ -30,7 +31,9 @@ Item {
     }
 
     readonly property var filteredApps: {
-        const list = DesktopEntries.applications.values ?? []
+        const list = (view.appsList && view.appsList.length > 0)
+                     ? view.appsList
+                     : (DesktopEntries.applications.values ?? [])
         const q = view.query.trim().toLowerCase()
         const visibleApps = []
 
@@ -110,12 +113,19 @@ Item {
         if (!entry)
             return
         view.appLaunched(entry.name || "App", view.resolveEntryIcon(entry), entry.id || "")
-        // Desktop entries without a Path= key inherit Quickshell's own cwd.
-        // Default those to $HOME so apps (e.g. kitty) don't open in an
-        // arbitrary directory such as /usr/share/applications.
-        if (!entry.workingDirectory)
-            entry.workingDirectory = Quickshell.env("HOME") || ""
-        entry.execute()
+        const nativeEntry = typeof entry.execute === "function"
+                            ? entry
+                            : (entry.id ? DesktopEntries.byId(entry.id) : null)
+        if (nativeEntry && typeof nativeEntry.execute === "function") {
+            // Desktop entries without a Path= key inherit Quickshell's own cwd.
+            // Default those to $HOME so apps (e.g. kitty) don't open in an
+            // arbitrary directory such as /usr/share/applications.
+            if (!nativeEntry.workingDirectory)
+                nativeEntry.workingDirectory = Quickshell.env("HOME") || ""
+            nativeEntry.execute()
+        } else if (entry.desktopPath) {
+            Quickshell.execDetached(["gio", "launch", entry.desktopPath])
+        }
     }
 
     function stepSelection(delta): void {
@@ -153,15 +163,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
 
             text: view.query
-            onTextChanged: {
-                view.query = text
-                if (view.active)
-                    blockCursor.pulse()
-            }
-            onCursorPositionChanged: {
-                if (view.active)
-                    blockCursor.pulse()
-            }
+            onTextChanged: view.query = text
             font.family: "Gabarito"
             font.weight: Font.Bold
             font.pixelSize: 15
@@ -180,85 +182,13 @@ Item {
             Keys.onReturnPressed: view.launchIndex(appList.currentIndex)
             Keys.onEnterPressed: view.launchIndex(appList.currentIndex)
 
-            // Expanding smear block cursor with smooth typing pulse & idle breath
-            Item {
-                id: blockCursor
-                z: -1
-                anchors.fill: parent
-                visible: view.active && searchInput.activeFocus
-
-                readonly property real targetX: searchInput.cursorRectangle.x
-                property real leadX: targetX
-                property real trailX: targetX
-                property bool isTyping: false
-                property bool popActive: false
-
-                Behavior on leadX {
-                    enabled: view.active
-                    NumberAnimation { duration: 85; easing.type: Easing.OutCubic }
-                }
-                Behavior on trailX {
-                    enabled: view.active
-                    NumberAnimation { duration: 175; easing.type: Easing.OutCubic }
-                }
-
-                function pulse(): void {
-                    blockCursor.isTyping = true
-                    blockCursor.popActive = true
-                    cursorPopTimer.restart()
-                    cursorIdleTimer.restart()
-                }
-
-                Connections {
-                    target: view
-                    function onActiveChanged(): void {
-                        if (view.active) {
-                            blockCursor.isTyping = false
-                            blockCursor.popActive = false
-                        } else {
-                            cursorPopTimer.stop()
-                            cursorIdleTimer.stop()
-                            cursorRect.opacity = 0.92
-                        }
-                    }
-                }
-
-                Timer {
-                    id: cursorPopTimer
-                    interval: 95
-                    repeat: false
-                    onTriggered: blockCursor.popActive = false
-                }
-
-                Timer {
-                    id: cursorIdleTimer
-                    interval: 480
-                    repeat: false
-                    onTriggered: blockCursor.isTyping = false
-                }
-
-                Rectangle {
-                    id: cursorRect
-                    readonly property real baseW: 8
-                    readonly property real span: Math.abs(blockCursor.leadX - blockCursor.trailX)
-                    x: Math.min(blockCursor.leadX, blockCursor.trailX) + 1
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(baseW, span + (blockCursor.popActive ? 10 : baseW))
-                    height: blockCursor.popActive ? 21 : 19
-                    radius: Math.min(4, height / 2)
-                    color: Colors.primary
-                    opacity: 0.92
-
-                    Behavior on height { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
-
-                    SequentialAnimation on opacity {
-                        running: blockCursor.visible && !blockCursor.isTyping
-                        loops: Animation.Infinite
-                        onRunningChanged: { if (!running) cursorRect.opacity = 0.92 }
-                        NumberAnimation { from: 0.92; to: 0.22; duration: 540; easing.type: Easing.InOutSine }
-                        NumberAnimation { from: 0.22; to: 0.92; duration: 540; easing.type: Easing.InOutSine }
-                    }
-                }
+            BlockCursor {
+                target: searchInput
+                active: view.active && searchInput.activeFocus
+                baseWidth: 8
+                baseHeight: 19
+                cursorColor: Colors.primary
+                cursorOpacity: 0.92
             }
 
             Text {
@@ -351,7 +281,8 @@ Item {
 
         highlightFollowsCurrentItem: true
         highlightMoveVelocity: -1
-        highlightMoveDuration: 180
+        highlightMoveDuration: 100
+        highlightResizeDuration: 80
         highlight: Rectangle {
             radius: 12
             color: Qt.rgba(Colors.secondary.r, Colors.secondary.g, Colors.secondary.b, 0.16)
@@ -428,7 +359,12 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
                 onEntered: appList.currentIndex = row.index
+                onPositionChanged: {
+                    if (appList.currentIndex !== row.index)
+                        appList.currentIndex = row.index
+                }
                 onClicked: view.launchIndex(row.index)
             }
         }

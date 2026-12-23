@@ -3,7 +3,7 @@ hl.env("XCURSOR_SIZE", "16")
 hl.env("XCURSOR_THEME", "BreezeX-Dark")
 hl.env("HYPRCURSOR_SIZE", "16")
 hl.env("HYPRCURSOR_THEME", "BreezeX-Dark")
-local home = os.getenv("HOME") or "/home/flaxenox"
+local home = os.getenv("HOME") or ""
 local askpass = home .. "/dotfiles/.config/quickshell/scripts/askpass.sh"
 hl.env("QT_QPA_PLATFORMTHEME", "gtk3")
 hl.env("SUDO_ASKPASS", askpass)

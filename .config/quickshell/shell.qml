@@ -32,11 +32,19 @@ ShellRoot {
     pillHeight: pillBar.cardHeight
     pillRadius: pillBar.cardRadius
     onRequestLock: lockScreen.lock()
+    onRequestLogout: lockScreen.lockForLogout()
   }
   LockScreen {
     id: lockScreen
     visible: bootLock.desktopReady
     externalLocked: bootLock.active
     onLocking: overlay.mode = "closed"
+  }
+  LazyLoader {
+    id: screenshotPillLoader
+    active: overlay.screenshotSelecting
+    ScreenshotPill {
+      onTakeFull: overlay.takeFullFromPicker()
+    }
   }
 }
