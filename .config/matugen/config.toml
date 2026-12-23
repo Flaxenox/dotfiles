@@ -42,11 +42,3 @@ output_path = "~/.cache/matugen-starship.toml"
 [templates.bash]
 input_path = "~/.config/matugen/templates/bash-colors.sh"
 output_path = "~/.cache/matugen-bash.sh"
-
-[templates.mynt]
-input_path = "~/.config/matugen/templates/mynt-colors.css"
-output_path = "~/.config/BraveSoftware/Brave-Origin/Default/Extensions/jjpokbgpiljgndebfoljdeihhkpcpfgl/3.3.1125_0/matugen.css"
-
-[templates.brave]
-input_path = "~/.config/matugen/templates/brave-theme-manifest.json"
-output_path = "~/.cache/matugen-brave-theme/manifest.json"
