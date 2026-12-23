@@ -11,8 +11,8 @@ output_path = "~/.config/kitty/current-theme.conf"
 post_hook = "pkill -USR1 kitty || true"
 
     [templates.quickshell]
-input_path = "~/.config/matugen/templates/Colors.qml"
-output_path = "~/.config/quickshell/Colors.qml"
+input_path = "~/.config/matugen/templates/colors.json"
+output_path = "~/.cache/quickshell_colors.json"
 
     [templates.kura]
 input_path = "~/.config/matugen/templates/kura.toml"
@@ -29,3 +29,8 @@ output_path = "~/.config/gtk-4.0/gtk.css"
 [templates.vscodium]
 input_path = "~/.config/matugen/templates/vscodium.json"
 output_path = "~/.vscode-oss/extensions/matugen-theme/themes/matugen-color-theme.json"
+
+[templates.spicetify]
+input_path = "~/.config/matugen/templates/spicetify-color.ini"
+output_path = "~/.config/spicetify/Themes/text/color.ini"
+post_hook = "spicetify refresh -s -n >/dev/null 2>&1 &"

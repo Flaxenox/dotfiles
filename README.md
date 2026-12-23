@@ -16,6 +16,7 @@ My Arch Linux desktop setup — Hyprland (Lua config) with a custom Quickshell s
   - Matching boot lock screen so Hyprland can come up straight into the lock without a display manager
 - **Hyprland** (`.config/hypr`) — modular Lua config (autostart, colors, env, input, keybinds, look, monitors, rules)
 - **Terminal & editor** — Kitty (with high-contrast Matugen ANSI colors), Starship prompt, Bash, Fastfetch, Neovim (`lazy.nvim`), VSCodium (with Matugen theme, settings, and extensions)
+- **Browser** — Brave Origin sanitized `Preferences` and backed-up `Extensions/` (`Stylus`, `MYNT: Material You New Tab`) — no cookies, history, logins, or sync data
 - **Assets** — `BreezeX-Dark` cursor theme and a small folder of wallpapers in `wallpapers/`
 
 ## Keybinds

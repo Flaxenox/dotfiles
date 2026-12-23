@@ -474,6 +474,7 @@ Item {
                         onProgChanged: { if (view.active) requestPaint() }
                         onTickChanged: requestPaint()
                         onLineColorChanged: requestPaint()
+                        onGridColorChanged: requestPaint()
                         onWidthChanged: requestPaint()
                         onHeightChanged: requestPaint()
 

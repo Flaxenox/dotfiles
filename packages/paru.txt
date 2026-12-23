@@ -5,3 +5,5 @@ vscodium-bin-marketplace
 ttf-rubik-vf
 ttf-gabarito-git
 brave-origin-bin
+spotify
+spicetify-cli

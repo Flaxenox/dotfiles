@@ -69,5 +69,8 @@ fi
 if command -v notify-send &>/dev/null; then
     body="$(basename "$out_file")"
     [[ "$copied" == "1" ]] && body="$body · copied to clipboard"
-    notify-send -a "Screenshot" -t 3500 -i "$out_file" "Screenshot saved" "$body" || true
+    notify-send -a "Screenshot" -t 3500 -i "$out_file" \
+        -h "string:qs-media-viewer:imv" \
+        -h "string:qs-media-path:$out_file" \
+        "Screenshot saved" "$body" || true
 fi

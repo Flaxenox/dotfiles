@@ -23,6 +23,7 @@ starship
 xdg-desktop-portal-hyprland
 xdg-desktop-portal
 xdg-desktop-portal-gtk
+xdg-utils
 matugen
 ttf-material-symbols-variable
 openssh

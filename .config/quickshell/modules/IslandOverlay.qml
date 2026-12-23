@@ -49,23 +49,37 @@ PanelWindow {
 
   readonly property MprisPlayer activePlayer: {
     const list = Mpris.players.values ?? []
+    let fallback = null
     for (let i = 0; i < list.length; i++) {
       const p = list[i]
-      if (p && p.isPlaying)
+      if (!p || !p.isPlaying)
+        continue
+      const db = String(p.dbusName ?? "").toLowerCase()
+      if (db.includes("playerctld")) {
+        if (!fallback) fallback = p
+        continue
+      }
       return p
     }
-    return null
+    return fallback
   }
   readonly property MprisPlayer controlPlayer: {
     if (panel.activePlayer)
-    return panel.activePlayer
+      return panel.activePlayer
     const list = Mpris.players.values ?? []
+    let fallback = null
     for (let i = 0; i < list.length; i++) {
       const p = list[i]
-      if (p && (p.trackTitle || p.identity))
+      if (!p || !(p.trackTitle || p.identity))
+        continue
+      const db = String(p.dbusName ?? "").toLowerCase()
+      if (db.includes("playerctld")) {
+        if (!fallback) fallback = p
+        continue
+      }
       return p
     }
-    return null
+    return fallback
   }
   readonly property string liveTrackTitle: String(panel.activePlayer?.trackTitle ?? "").trim()
   readonly property string liveTrackArtist: String(panel.activePlayer?.trackArtist ?? "").trim()
@@ -116,25 +130,55 @@ PanelWindow {
     if (!top)
       return false
     const ipc = top.lastIpcObject ?? ({})
+
+    // 1. Exact PID match when MPRIS bus name carries an instance PID
+    //    (e.g. org.mpris.MediaPlayer2.brave.instance42680 or ...instance_1_42680)
+    const dbus = String(player.dbusName ?? "").trim().toLowerCase()
+    const winPid = Number(ipc["pid"] ?? 0)
+    if (winPid > 0 && dbus.length > 0) {
+      const pidMatch = dbus.match(/\.instance(\d+)$|\.instance_\d+_(\d+)$/)
+      const dbusPid = pidMatch ? Number(pidMatch[1] ?? pidMatch[2] ?? 0) : 0
+      if (dbusPid > 0 && dbusPid === winPid)
+        return true
+    }
+
+    // 2. Normalized app class/id match (handles spaces/hyphens/dots, e.g.
+    //    "brave-origin" vs "Brave Origin", "spotify" vs "Spotify", etc.)
+    const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
     const winClasses = [
       String(ipc["class"] ?? ""),
       String(ipc["initialClass"] ?? ""),
       String(top.wayland?.appId ?? "")
     ].map(s => s.trim().toLowerCase()).filter(s => s.length > 0)
+    const winNorms = winClasses.map(norm).filter(s => s.length >= 3)
 
     const entry = String(player.desktopEntry ?? "").trim().toLowerCase()
-    const ident = String(player.identity ?? "").trim().toLowerCase()
     const bareEntry = entry.replace(/^.*\./, "")
-    const appTokens = [entry, bareEntry, ident].filter(s => s.length > 0)
+    const ident = String(player.identity ?? "").trim().toLowerCase()
+    const dbusSeg = dbus
+      .replace(/^org\.mpris\.mediaplayer2\./, "")
+      .replace(/\.instance.*$/, "")
+    const dbusBare = dbusSeg.replace(/^.*\./, "")
 
-    for (let i = 0; i < winClasses.length; i++) {
-      const wc = winClasses[i]
-      for (let j = 0; j < appTokens.length; j++) {
-        const tok = appTokens[j]
-        if (wc === tok || wc.includes(tok) || tok.includes(wc))
+    const appTokens = [entry, bareEntry, ident, dbusSeg, dbusBare]
+      .filter(s => s.length > 0 && s !== "playerctld")
+    const appNorms = appTokens.map(norm).filter(s => s.length >= 3)
+
+    for (let i = 0; i < winNorms.length; i++) {
+      const wn = winNorms[i]
+      for (let j = 0; j < appNorms.length; j++) {
+        const an = appNorms[j]
+        if (wn === an || wn.includes(an) || an.includes(wn))
           return true
       }
     }
+
+    // 3. Fallback: active window title matches the playing track title
+    //    (covers PWAs, playerctld proxies, and mismatched DesktopEntry names)
+    const winTitle = String(ipc["title"] ?? top.title ?? "").trim().toLowerCase()
+    const trackTitle = String(player.trackTitle ?? "").trim().toLowerCase()
+    if (trackTitle.length >= 4 && winTitle.length > 0 && winTitle.includes(trackTitle))
+      return true
 
     return false
   }

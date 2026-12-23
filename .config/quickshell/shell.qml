@@ -1,9 +1,16 @@
 //@ pragma Env QSG_RHI_BACKEND=vulkan
 pragma ComponentBehavior: Bound
 import Quickshell
+import Quickshell.Io
 import "modules"
 
 ShellRoot {
+  IpcHandler {
+    target: "colors"
+    function reload(): void {
+      Colors.reloadColors()
+    }
+  }
   BootLock {
     id: bootLock
   }

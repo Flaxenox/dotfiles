@@ -222,7 +222,18 @@ sys.exit(1)
         printf '%s\n' "$out_file" > "$PATH_FILE"
         : > "$LOG_FILE"
 
-        args=(-w "$capture_target" -f 60 -o "$out_file")
+        args=(
+            -w "$capture_target"
+            -f 60
+            -k hevc
+            -pixfmt yuv444
+            -cr full
+            -fm cfr
+            -bm qp
+            -q ultra
+            -tune quality
+            -o "$out_file"
+        )
         if [[ "$desktop" == "1" && "$mic" == "1" ]]; then
             args+=(-a "default_output|default_input")
         elif [[ "$desktop" == "1" ]]; then
@@ -267,9 +278,14 @@ sys.exit(1)
                     notify-send -a "Screen Record" -t 4000 \
                         -i "$thumb_file" \
                         -h "string:image-path:file://$thumb_file" \
+                        -h "string:qs-media-viewer:mpv" \
+                        -h "string:qs-media-path:$saved_path" \
                         "Recording saved" "$(basename "$saved_path")" || true
                 else
-                    notify-send -a "Screen Record" -t 4000 "Recording saved" "$(basename "$saved_path")" || true
+                    notify-send -a "Screen Record" -t 4000 \
+                        -h "string:qs-media-viewer:mpv" \
+                        -h "string:qs-media-path:$saved_path" \
+                        "Recording saved" "$(basename "$saved_path")" || true
                 fi
             fi
         else

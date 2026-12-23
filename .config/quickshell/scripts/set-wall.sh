@@ -21,3 +21,4 @@ awww img "$IMG" \
   --transition-bezier .16,1,.3,1 &
 
 matugen image "$IMG" --source-color-index 0
+quickshell ipc call colors reload >/dev/null 2>&1 || true

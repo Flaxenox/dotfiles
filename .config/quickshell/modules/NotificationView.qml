@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Services.Notifications
 import ".."
 
@@ -210,20 +211,167 @@ Item {
         }
     }
 
-    // Left-click invokes default action (or dismisses if none); right-click always dismisses
+    property string pendingFocusAddress: ""
+
+    Timer {
+        id: focusWindowTimer
+        interval: 40
+        repeat: false
+        onTriggered: {
+            const addr = view.pendingFocusAddress
+            view.pendingFocusAddress = ""
+            if (addr.length > 0) {
+                Quickshell.execDetached([
+                    "hyprctl", "dispatch",
+                    'hl.dsp.focus({ window = "address:' + addr + '" })'
+                ])
+            }
+        }
+    }
+
+    function findMatchingWindowAddress(notif): string {
+        if (!notif)
+            return ""
+        const list = Hyprland.toplevels.values ?? []
+        if (list.length === 0)
+            return ""
+
+        const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
+        const hints = notif.hints ?? ({})
+        const hintPid = Number(hints["sender-pid"] ?? hints["pid"] ?? 0)
+        const rawEntry = String(notif.desktopEntry ?? hints["desktop-entry"] ?? "").trim().toLowerCase()
+        const bareEntry = rawEntry.replace(/^.*\./, "")
+        const appName = String(notif.appName ?? "").trim().toLowerCase()
+        const appIcon = String(notif.appIcon ?? "").trim().toLowerCase()
+        const cleanIcon = (appIcon.includes("/") || appIcon.includes("://")) ? "" : appIcon
+        const summary = view.cleanText(notif.summary).toLowerCase()
+        const body = view.cleanText(notif.body).toLowerCase()
+
+        const tokens = [rawEntry, bareEntry, appName, cleanIcon]
+            .map(norm)
+            .filter(t => t.length >= 3)
+        const uniqueTokens = tokens.filter((t, i) => tokens.indexOf(t) === i)
+
+        const browserRe = /(brave|chromium|chrome|helium|firefox|librewolf|floorp|waterfox|zen|vivaldi|opera|edge|epiphany|arc)/
+        const isBrowserNotif = uniqueTokens.some(t => browserRe.test(t))
+
+        let bestAddr = ""
+        let bestScore = 0
+        let bestHistory = 999999
+
+        for (let i = 0; i < list.length; i++) {
+            const top = list[i]
+            if (!top)
+                continue
+            const ipc = top.lastIpcObject ?? ({})
+            const addr = String(ipc["address"] ?? (top.address ? ("0x" + top.address) : "")).trim()
+            if (addr.length === 0)
+                continue
+
+            const winPid = Number(ipc["pid"] ?? 0)
+            const winClasses = [
+                String(ipc["class"] ?? ""),
+                String(ipc["initialClass"] ?? ""),
+                String(top.wayland?.appId ?? "")
+            ].map(norm).filter(s => s.length >= 2)
+            const winTitle = String(ipc["title"] ?? top.title ?? "").trim().toLowerCase()
+            const hist = Number(ipc["focusHistoryID"] ?? 9999)
+
+            let score = 0
+
+            // 1. Exact sender PID match
+            if (hintPid > 0 && winPid === hintPid)
+                score += 1000
+
+            // 2. Class / appId match
+            let classMatched = false
+            for (let c = 0; c < winClasses.length && !classMatched; c++) {
+                const wc = winClasses[c]
+                for (let t = 0; t < uniqueTokens.length; t++) {
+                    const tok = uniqueTokens[t]
+                    if (wc === tok) {
+                        score += 100
+                        classMatched = true
+                        break
+                    } else if (wc.length >= 3 && (wc.includes(tok) || tok.includes(wc))) {
+                        score = Math.max(score, 60)
+                        classMatched = true
+                    }
+                }
+            }
+
+            // 3. Browser fallback when DesktopEntry says e.g. "chromium-browser" on brave-origin
+            if (!classMatched && isBrowserNotif && winClasses.some(wc => browserRe.test(wc)))
+                score += 45
+
+            // 4. Title match (great for terminal apps like agy inside kitty, or web tabs)
+            if (winTitle.length > 0) {
+                if (summary.length >= 3 && winTitle.includes(summary))
+                    score += 40
+                else if (body.length >= 4 && winTitle.includes(body.slice(0, 24)))
+                    score += 20
+                if (appName.length >= 3 && winTitle.includes(appName))
+                    score += 30
+                // Also match short active terminal titles (e.g. "agy") mentioned in summary/body
+                const normTitle = winTitle.trim()
+                if (normTitle.length >= 3 && (summary.includes(normTitle) || body.includes(normTitle)))
+                    score += 25
+            }
+
+            if (score > bestScore || (score > 0 && score === bestScore && hist < bestHistory)) {
+                bestScore = score
+                bestHistory = hist
+                bestAddr = addr
+            }
+        }
+
+        return bestScore >= 25 ? bestAddr : ""
+    }
+
+    function handleBodyClick(): void {
+        const notif = view.notification
+        const hints = notif?.hints ?? ({})
+        const viewer = String(hints["qs-media-viewer"] ?? "").trim()
+        const mediaPath = String(hints["qs-media-path"] ?? "").trim()
+        if ((viewer === "mpv" || viewer === "imv") && mediaPath.length > 0) {
+            const cmd = viewer === "imv"
+                ? ["imv", "-s", "shrink", mediaPath]
+                : ["mpv", mediaPath]
+            Quickshell.execDetached(cmd)
+            view.dismissCurrent()
+            return
+        }
+
+        const addr = view.findMatchingWindowAddress(notif)
+        if (view.defaultAction) {
+            // Invoke default action first so browsers/chat apps switch to the exact tab/channel,
+            // then focus the matching Hyprland window (moving to its workspace if needed).
+            view.pendingFocusAddress = addr
+            if (addr.length > 0)
+                focusWindowTimer.restart()
+            view.invokeAction(view.defaultAction)
+        } else if (addr.length > 0) {
+            Quickshell.execDetached([
+                "hyprctl", "dispatch",
+                'hl.dsp.focus({ window = "address:' + addr + '" })'
+            ])
+            view.dismissCurrent()
+        } else {
+            view.dismissCurrent()
+        }
+    }
+
+    // Left-click opens saved media, focuses source app/window/tab (invoking default action), or dismisses;
+    // right-click always dismisses.
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.PointingHandCursor
         onClicked: (mouse) => {
-            if (mouse.button === Qt.RightButton) {
+            if (mouse.button === Qt.RightButton)
                 view.dismissCurrent()
-            } else if (mouse.button === Qt.LeftButton) {
-                if (view.defaultAction)
-                    view.invokeAction(view.defaultAction)
-                else
-                    view.dismissCurrent()
-            }
+            else if (mouse.button === Qt.LeftButton)
+                view.handleBodyClick()
         }
     }
 
