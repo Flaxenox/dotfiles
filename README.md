@@ -2,6 +2,8 @@
 
 My Arch Linux desktop setup — Hyprland (Lua config) with a custom Quickshell shell built around a Dynamic Island-style pill at the top of the screen, plus Matugen colors generated straight from the active wallpaper.
 
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/fd01985e-85f6-4e02-9eef-519e3e25cb21" />
+
 ## What's in here
 
 - **Quickshell shell** (`.config/quickshell`)
