@@ -1,7 +1,7 @@
 -- See https://wiki.hypr.land/configuring/core/binds/
 local mainMod     = "SUPER"
 local terminal    = "kitty"
-local fileManager = "dolphin"
+local fileManager = "kura --new-window"
 local menu        = "hyprlauncher"
 
 -- Apps & Window Actions

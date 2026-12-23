@@ -26,7 +26,7 @@ My Arch Linux desktop setup — Hyprland (Lua config) with a custom Quickshell s
 | `Super + Enter` | Open Kitty |
 | `Super + Space` | App launcher |
 | `Super + W` | Close focused window |
-| `Super + E` | File manager (`dolphin`) |
+| `Super + E` | File manager (`kura`) |
 | `Super + V` / `P` / `J` | Toggle float / pseudo / split |
 | `Super + Shift + B` | Default browser |
 | `Super + Alt + Shift + B` | Default browser (incognito / private) |

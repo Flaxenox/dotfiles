@@ -130,7 +130,7 @@ Item {
 
         // Files, downloads & imagery
         { name: "downloads",  glyph: "\uf090", match: /\b(qbittorrent|transmission|deluge|aria2|curl|wget|download|transfer)\b/ },
-        { name: "files",      glyph: "\ue2c7", match: /\b(nautilus|dolphin|thunar|nemo|pcmanfm|ranger|yazi|files|folder|archive|zip|tar)\b/ },
+        { name: "files",      glyph: "\ue2c7", match: /\b(kura|nautilus|dolphin|thunar|nemo|pcmanfm|ranger|yazi|files|folder|archive|zip|tar)\b/ },
         { name: "images",     glyph: "\ue3f4", match: /\b(gimp|inkscape|krita|blender|loupe|feh|imv|sxiv|photo|image)\b/ },
 
         // Power, battery & display
@@ -151,7 +151,7 @@ Item {
         { name: "clock",      glyph: "\ue8b5", match: /\b(clock|schedule)\b/ },
 
         // Appearance, gaming, cloud, docs & devices
-        { name: "theme",      glyph: "\ue40a", match: /\b(theme|matugen|kura|palette)\b/ },
+        { name: "theme",      glyph: "\ue40a", match: /\b(theme|matugen|palette)\b/ },
         { name: "wallpaper",  glyph: "\ue1bc", match: /\b(wallpaper|awww|swww|hyprpaper)\b/ },
         { name: "games",      glyph: "\ue021", match: /\b(steam|lutris|heroic|prism|minecraft|game|games)\b/ },
         { name: "cloud",      glyph: "\ue2bd", match: /\b(nextcloud|dropbox|syncthing|rclone|onedrive|drive|cloud)\b/ },
