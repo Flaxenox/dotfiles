@@ -32,9 +32,6 @@ eval "$(zoxide init bash)"
 
 eval "$(starship init bash)"
 
-# opencode
-export PATH="$HOME/.opencode/bin:$PATH"
-
 # Route sudo / paru / ssh / git password prompts in Kitty to the Quickshell pill
 if [[ -x "$HOME/.config/quickshell/scripts/askpass.sh" ]]; then
     export SUDO_ASKPASS="$HOME/.config/quickshell/scripts/askpass.sh"
