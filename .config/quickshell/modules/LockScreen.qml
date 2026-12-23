@@ -156,7 +156,33 @@ PanelWindow {
             })
         }
         enterAnim.restart()
-        Qt.callLater(() => passwordInput.forceActiveFocus())
+        Qt.callLater(() => {
+            passwordInput.forceActiveFocus()
+            lockPanel.startFingerprint()
+        })
+    }
+
+    property bool fpActive: false
+    property bool fpAborted: false
+    property string fpErr: ""
+    readonly property string userName: Quickshell.env("USER") ?? ""
+
+    function startFingerprint(): void {
+        if (!lockPanel.locked || lockPanel.authenticating || lockPanel.unlocking || lockPanel.fpActive || lockPanel.userName.length === 0)
+            return
+        lockPanel.fpAborted = false
+        lockPanel.fpErr = ""
+        lockPanel.fpActive = true
+        fpProc.running = false
+        fpProc.running = true
+    }
+
+    function stopFingerprint(): void {
+        lockPanel.fpAborted = true
+        if (lockPanel.fpActive || fpProc.running) {
+            lockPanel.fpActive = false
+            fpProc.running = false
+        }
     }
 
     function submitPassword(): void {
@@ -164,6 +190,7 @@ PanelWindow {
             return
         if (passwordInput.text.length === 0)
             return
+        lockPanel.stopFingerprint()
         lockPanel.authError = false
         lockPanel.submittedPassword = passwordInput.text
         lockPanel.authenticating = true
@@ -176,6 +203,7 @@ PanelWindow {
     }
 
     function finishUnlock(): void {
+        lockPanel.stopFingerprint()
         unlockAnim.stop()
         batteryInAnim.stop()
         batteryOutAnim.stop()
@@ -265,6 +293,45 @@ PanelWindow {
         }
     }
 
+    Process {
+        id: fpProc
+        command: [
+            "sudo", "-n",
+            "/usr/local/bin/elan7001-cli", "verify",
+            "--user", lockPanel.userName,
+            "--confirm-hardware-write"
+        ]
+        stderr: SplitParser {
+            onRead: (line) => {
+                lockPanel.fpErr += line + "\n"
+                if (line.includes("Fingerprint didn't match") && !lockPanel.fpAborted && lockPanel.locked && !lockPanel.authenticating && !lockPanel.unlocking) {
+                    lockPanel.authError = true
+                    shakeAnim.start()
+                }
+            }
+        }
+        onExited: (exitCode) => {
+            lockPanel.fpActive = false
+            if (lockPanel.fpAborted || !lockPanel.locked || lockPanel.unlocking)
+                return
+            if (exitCode === 0) {
+                lockPanel.unlocking = true
+                enterAnim.stop()
+                batteryInAnim.stop()
+                batteryOutAnim.stop()
+                unlockAnim.restart()
+            } else {
+                const err = (lockPanel.fpErr || "").toLowerCase()
+                if (!err.includes("password is required") && !err.includes("not found") && !err.includes("no such file") && !err.includes("no enrolled templates")) {
+                    if (!lockPanel.authenticating) {
+                        lockPanel.authError = true
+                        shakeAnim.start()
+                    }
+                }
+            }
+        }
+    }
+
     PamContext {
         id: pam
         config: "system-auth"
@@ -280,6 +347,7 @@ PanelWindow {
             lockPanel.authenticating = false
             lockPanel.submittedPassword = ""
             if (result === PamResult.Success) {
+                lockPanel.stopFingerprint()
                 lockPanel.unlocking = true
                 enterAnim.stop()
                 batteryInAnim.stop()
@@ -810,9 +878,10 @@ PanelWindow {
                 anchors.centerIn: parent
                 text: "\ue897"
                 font.family: "Material Symbols Rounded"
-                font.pixelSize: 19
-                font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 24, "wght": 700 })
-                color: Colors.secondary
+                font.weight: Font.Bold
+                font.pixelSize: 20
+                font.variableAxes: ({ "FILL": 0, "GRAD": 200, "opsz": 24, "wght": 700 })
+                color: lockPanel.authError ? "#f38ba8" : Colors.secondary
                 opacity: lockPanel.unlocking ? 0 : (lockPanel.entered ? (island.hasText ? 0 : 1) : 0)
                 scale: lockPanel.entered ? (island.hasText ? 0.7 : 1) : 0.75
 

@@ -12,6 +12,7 @@ Item {
     property bool askpassMode: false
     property string askpassFifo: ""
     property string askpassPromptText: ""
+    property bool fpWaitMode: false
     property bool wifiMode: false
     property var wifiNetwork: null
     property bool submitting: false
@@ -32,6 +33,7 @@ Item {
         view.askpassMode = false
         view.askpassFifo = ""
         view.askpassPromptText = ""
+        view.fpWaitMode = false
         view.wifiMode = false
         view.wifiNetwork = null
         view.submitting = false
@@ -65,6 +67,7 @@ Item {
         const fifo = view.askpassFifo
         view.askpassFifo = ""
         view.askpassMode = false
+        view.fpWaitMode = false
         if (fifo !== "") {
             Quickshell.execDetached([
                 "/bin/sh", "-c",
@@ -74,9 +77,32 @@ Item {
         }
     }
 
+    function startFpWait(fifoPath: string): void {
+        cancelAskpass()
+        cancelWifi()
+        closeDelayTimer.stop()
+        view.fpWaitMode = true
+        view.askpassFifo = fifoPath || ""
+        view.submitting = false
+        view.authError = false
+        passInput.text = ""
+        dotsRow.sync()
+    }
+
+    function stopFpWait(): void {
+        view.fpWaitMode = false
+        view.askpassFifo = ""
+    }
+
+    function handleFpError(): void {
+        view.authError = true
+        shakeAnim.restart()
+    }
+
     function startAskpass(promptText: string, fifoPath: string, isRetry: bool): void {
         cancelAskpass()
         closeDelayTimer.stop()
+        view.fpWaitMode = false
         view.askpassMode = true
         view.askpassFifo = fifoPath
         view.askpassPromptText = promptText
@@ -126,6 +152,24 @@ Item {
             wifiTimeoutTimer.restart()
             return
         }
+        if (view.fpWaitMode) {
+            const fifo = view.askpassFifo
+            const pw = passInput.text
+            view.fpWaitMode = false
+            view.askpassFifo = ""
+            view.authError = false
+            passInput.text = ""
+            dotsRow.sync()
+            if (fifo !== "") {
+                Quickshell.execDetached([
+                    "/bin/sh", "-c",
+                    "printf 'OK:%s\\n' \"$1\" > \"$2\" 2>/dev/null || true",
+                    "qs-askpass-reply", pw, fifo
+                ])
+            }
+            view.requestClose()
+            return
+        }
         if (view.askpassMode) {
             const fifo = view.askpassFifo
             const pw = passInput.text
@@ -155,6 +199,22 @@ Item {
 
     function cancel(): void {
         closeDelayTimer.stop()
+        if (view.fpWaitMode) {
+            const fifo = view.askpassFifo
+            view.fpWaitMode = false
+            view.askpassFifo = ""
+            if (fifo !== "") {
+                Quickshell.execDetached([
+                    "/bin/sh", "-c",
+                    "printf 'CANCEL\\n' > \"$1\" 2>/dev/null || true",
+                    "qs-askpass-cancel", fifo
+                ])
+            }
+            passInput.text = ""
+            dotsRow.sync()
+            view.requestClose()
+            return
+        }
         if (view.wifiMode) {
             cancelWifi()
             passInput.text = ""
@@ -236,8 +296,9 @@ Item {
             anchors.centerIn: parent
             text: view.wifiMode ? "\ue63e" : "\ue897"
             font.family: "Material Symbols Rounded"
-            font.pixelSize: 19
-            font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 24, "wght": 700 })
+            font.weight: Font.Bold
+            font.pixelSize: 20
+            font.variableAxes: ({ "FILL": 0, "GRAD": 200, "opsz": 24, "wght": 700 })
             color: view.authError ? "#f38ba8" : Colors.secondary
             opacity: (!view.hasText && !view.submitting) ? 1 : 0
             scale: (!view.hasText && !view.submitting) ? 1.0 : 0.7

@@ -35,6 +35,29 @@ Item {
         printErrors: false
     }
 
+    property bool fpActive: false
+    property bool fpAborted: false
+    property string fpErr: ""
+    readonly property string userName: Quickshell.env("USER") ?? ""
+
+    function startFingerprint(): void {
+        if (!sessionLock.locked || root.authenticating || root.unlocking || root.fpActive || root.userName.length === 0)
+            return
+        root.fpAborted = false
+        root.fpErr = ""
+        root.fpActive = true
+        fpProc.running = false
+        fpProc.running = true
+    }
+
+    function stopFingerprint(): void {
+        root.fpAborted = true
+        if (root.fpActive || fpProc.running) {
+            root.fpActive = false
+            fpProc.running = false
+        }
+    }
+
     Component.onCompleted: {
         const bootFlag = (bootLockSentinel.text() ?? "").trim()
         if (bootFlag === "1" || Quickshell.env("QS_BOOT_LOCK") === "1") {
@@ -48,12 +71,14 @@ Item {
             root.unlocking = false
             root.desktopReady = false
             sessionLock.locked = true
+            Qt.callLater(() => root.startFingerprint())
         } else {
             root.desktopReady = true
         }
     }
 
     function finishBootUnlock(): void {
+        root.stopFingerprint()
         root.passwordText = ""
         root.authError = false
         root.desktopReady = true
@@ -65,6 +90,7 @@ Item {
             return
         if (root.passwordText.length === 0)
             return
+        root.stopFingerprint()
         root.authError = false
         root.submittedPassword = root.passwordText
         root.authenticating = true
@@ -73,6 +99,43 @@ Item {
             root.submittedPassword = ""
             root.authError = true
             root.shakeTick++
+        }
+    }
+
+    Process {
+        id: fpProc
+        command: [
+            "sudo", "-n",
+            "/usr/local/bin/elan7001-cli", "verify",
+            "--user", root.userName,
+            "--confirm-hardware-write"
+        ]
+        stderr: SplitParser {
+            onRead: (line) => {
+                root.fpErr += line + "\n"
+                if (line.includes("Fingerprint didn't match") && !root.fpAborted && sessionLock.locked && !root.authenticating && !root.unlocking) {
+                    root.authError = true
+                    root.shakeTick++
+                }
+            }
+        }
+        onExited: (exitCode) => {
+            root.fpActive = false
+            if (root.fpAborted || !sessionLock.locked || root.unlocking)
+                return
+            if (exitCode === 0) {
+                root.desktopReady = true
+                root.unlocking = true
+            } else {
+                const err = (root.fpErr || "").toLowerCase()
+                // Ignore cleanly if sudoers rule / binary / template isn't set up on this host
+                if (!err.includes("password is required") && !err.includes("not found") && !err.includes("no such file") && !err.includes("no enrolled templates")) {
+                    if (!root.authenticating) {
+                        root.authError = true
+                        root.shakeTick++
+                    }
+                }
+            }
         }
     }
 
@@ -93,6 +156,7 @@ Item {
             if (result === PamResult.Success) {
                 // Map Pill & IslandOverlay underneath WlSessionLock before the
                 // unlock animation completes so there is zero vanish gap on release.
+                root.stopFingerprint()
                 root.desktopReady = true
                 root.unlocking = true
             } else {
@@ -450,9 +514,10 @@ Item {
                         anchors.centerIn: parent
                         text: "\ue897"
                         font.family: "Material Symbols Rounded"
-                        font.pixelSize: 19
-                        font.variableAxes: ({ "FILL": 0, "GRAD": 0, "opsz": 24, "wght": 700 })
-                        color: Colors.secondary
+                        font.weight: Font.Bold
+                        font.pixelSize: 20
+                        font.variableAxes: ({ "FILL": 0, "GRAD": 200, "opsz": 24, "wght": 700 })
+                        color: root.authError ? "#f38ba8" : Colors.secondary
                         opacity: root.unlocking ? 0 : (island.hasText ? 0 : 1)
                         scale: island.hasText ? 0.7 : 1
 

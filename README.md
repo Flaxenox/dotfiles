@@ -36,6 +36,7 @@ My Arch Linux desktop setup — Hyprland (Lua config) with a custom Quickshell s
 | `Super + Ctrl + W` | Wallpaper picker |
 | `Super + Ctrl + T` | Theme switcher |
 | `Super + Ctrl + I` | Tailscale menu |
+| `Super + Ctrl + V` | Clipboard history |
 | `Super + Ctrl + R` | Resource monitor |
 | `Super + Ctrl + L` | Todo list |
 | `Super + Ctrl + P` | Power profiles |

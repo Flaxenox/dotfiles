@@ -13,7 +13,7 @@ import ".."
 PanelWindow {
   id: panel
 
-  // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "resources" | "tailscale" | "todo" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
+  // "closed" | "wallpaper" | "theme" | "launcher" | "control" | "power" | "powerprofile" | "calendar" | "resources" | "tailscale" | "clipboard" | "todo" | "polkit" | "askpass" | "wifipass" | "notification" | "mediaToast" | "launchToast" | "osd"
   property string mode: "closed"
   property string lastMode: "closed"
   property bool pillHovered: false
@@ -41,7 +41,7 @@ PanelWindow {
   signal requestLogout()
   readonly property bool open: panel.mode !== "closed"
   readonly property bool authOpen: panel.mode === "polkit" || panel.mode === "askpass" || panel.mode === "wifipass"
-  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "tailscale" || panel.mode === "todo" || panel.authOpen
+  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "tailscale" || panel.mode === "clipboard" || panel.mode === "todo" || panel.authOpen
   readonly property bool nonBlockingOpen: panel.mode === "notification" || panel.mode === "mediaToast" || panel.mode === "launchToast" || panel.mode === "osd"
 
   property var currentNotif: null
@@ -302,10 +302,25 @@ PanelWindow {
     }
   }
 
+  Process {
+    id: clipboardWatchProc
+    command: [
+      "/bin/sh", "-c",
+      "s=\"$HOME/.config/quickshell/scripts/clipboard-capture.py\"; [ -f \"$s\" ] || s=\"$HOME/dotfiles/.config/quickshell/scripts/clipboard-capture.py\"; exec wl-paste --watch python3 \"$s\""
+    ]
+    stdout: SplitParser {
+      onRead: () => {
+        if (panel.mode === "clipboard")
+          clipboardView.refresh()
+      }
+    }
+  }
+
   Component.onCompleted: {
     panel.lastAnnouncedTrackKey = panel.liveTrackKey
     panel.refreshApps()
     appsWatchProc.running = true
+    clipboardWatchProc.running = true
     mprisInitTimer.start()
     audioInitTimer.start()
   }
@@ -625,6 +640,14 @@ PanelWindow {
       wallView.cancelPreview()
       resetTimer.stop()
       Qt.callLater(() => tailscaleView.focusDefault())
+    } else if (panel.mode === "clipboard") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => clipboardView.focusDefault())
     } else if (panel.mode === "todo") {
       notifExpireTimer.stop()
       mediaToastTimer.stop()
@@ -800,6 +823,8 @@ PanelWindow {
       controlView.reset()
       if (panel.mode !== "tailscale")
       tailscaleView.reset()
+      if (panel.mode !== "clipboard")
+      clipboardView.reset()
     }
   }
 
@@ -917,6 +942,27 @@ PanelWindow {
       if (panel.mode === "askpass" && polkitView.askpassFifo === fifoPath) {
         polkitView.askpassFifo = ""
         polkitView.askpassMode = false
+        panel.mode = "closed"
+      }
+    }
+  }
+
+  IpcHandler {
+    target: "sudofp"
+    function start(fifoPath: string): void {
+      if (panel.mode === "polkit")
+        return
+      polkitView.startFpWait(fifoPath)
+      panel.mode = "askpass"
+      Qt.callLater(() => polkitView.focusInput())
+    }
+    function error(): void {
+      if (panel.mode === "askpass" && polkitView.fpWaitMode)
+        polkitView.handleFpError()
+    }
+    function stop(): void {
+      if (panel.mode === "askpass" && polkitView.fpWaitMode) {
+        polkitView.stopFpWait()
         panel.mode = "closed"
       }
     }
@@ -1298,6 +1344,24 @@ PanelWindow {
   }
 
   IpcHandler {
+    target: "clipboard"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "clipboard" ? "closed" : "clipboard")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "clipboard"
+    }
+    function close(): void {
+      if (panel.mode === "clipboard")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
     target: "tailscale"
     function toggle(): void {
       if (panel.authOpen)
@@ -1414,6 +1478,11 @@ PanelWindow {
     property real tailscaleH: tailscaleView.cardH
     Behavior on tailscaleH {
       enabled: !card.morphing && panel.mode === "tailscale"
+      NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+    }
+    property real clipboardH: clipboardView.cardH
+    Behavior on clipboardH {
+      enabled: !card.morphing && panel.mode === "clipboard"
       NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
     }
     property real todoH: todoView.cardH
@@ -1623,6 +1692,18 @@ PanelWindow {
           tailscaleView.opacity: 1
           tailscaleView.scale: 1.0
           tailscaleSlide.y: 0
+        }
+      },
+      State {
+        name: "clipboard"
+        PropertyChanges {
+          card.width: clipboardView.cardW
+          card.height: card.clipboardH
+          card.radius: 24
+          card.opacity: 1
+          clipboardView.opacity: 1
+          clipboardView.scale: 1.0
+          clipboardSlide.y: 0
         }
       },
       State {
@@ -1974,19 +2055,19 @@ PanelWindow {
               PauseAnimation { duration: 55 }
               ParallelAnimation {
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "opacity"
                   duration: 230
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "scale"
                   duration: 290
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
                   property: "y"
                   duration: 290
                   easing.type: Easing.OutCubic
@@ -2004,19 +2085,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 70
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 90
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 90
               easing.type: Easing.OutCubic
@@ -2051,19 +2132,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 180
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 240
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 240
               easing.type: Easing.OutCubic
@@ -2252,6 +2333,20 @@ PanelWindow {
       visible: opacity > 0
       scale: 0.94
       transform: Translate { id: tailscaleSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+    }
+
+    ClipboardView {
+      id: clipboardView
+      active: panel.mode === "clipboard"
+      width: clipboardView.cardW
+      height: panel.mode === "clipboard" ? Math.max(card.height, clipboardView.cardH) : clipboardView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: clipboardSlide; y: 10 }
       onRequestClose: panel.mode = "closed"
     }
 

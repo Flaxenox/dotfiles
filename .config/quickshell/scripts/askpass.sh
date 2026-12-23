@@ -7,6 +7,11 @@ RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 [[ -d "$RUNTIME" ]] || RUNTIME="/tmp"
 export XDG_RUNTIME_DIR="$RUNTIME"
 
+# If the user cancelled or already typed their password in the sudofp pill, abort immediately.
+if [[ -f "$RUNTIME/qs-askpass-abort" ]]; then
+    exit 1
+fi
+
 TMP_DIR="$(mktemp -d "$RUNTIME/qs-askpass.XXXXXX")"
 chmod 700 "$TMP_DIR"
 FIFO="$TMP_DIR/fifo"
