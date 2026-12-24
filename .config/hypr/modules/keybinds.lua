@@ -1,17 +1,13 @@
 -- See https://wiki.hypr.land/configuring/core/binds/
 local mainMod     = "SUPER"
 local terminal    = "kitty"
-local fileManager = "kura --new-window"
-local menu        = "hyprlauncher"
 
 -- Apps & Window Actions
 hl.bind(mainMod .. " + RETURN", hl.dsp.exec_cmd(terminal))
 hl.bind(mainMod .. " + W", hl.dsp.window.close())
 hl.bind(mainMod .. " + M",
   hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"))
-hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
-hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))
 hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd("$HOME/.config/quickshell/scripts/open-browser.sh"))

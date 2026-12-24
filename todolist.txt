@@ -1,5 +1,2 @@
-fix the logout button in the power menu seamless like the login when it boots
-upgrade the installer
-add a setting menu which adds stuff like making apps default 
-
-
+upgrade the installer 
+fter 15 secs i cannot use my fingerprint after locking
