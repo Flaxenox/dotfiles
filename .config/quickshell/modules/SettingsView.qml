@@ -81,6 +81,16 @@ Item {
         touchpad_scroll_factor: 1.0
     })
 
+    property var autoLock: ({
+        lock_enabled: true,
+        lock_timeout: 180,
+        dpms_enabled: true,
+        dpms_timeout: 210,
+        suspend_enabled: true,
+        suspend_timeout: 900,
+        respect_inhibitors: true
+    })
+
     property var monitors: []
     property var audio: ({ sinkVolume: 0, sinkMuted: false, sourceVolume: 0, sourceMuted: false })
     property var brightness: ({ available: false, percent: 100, device: "" })
@@ -89,9 +99,9 @@ Item {
         colorScheme: "prefer-dark",
         gtkTheme: "Adwaita",
         iconTheme: "Adwaita",
-        cursorTheme: "BreezeX-Dark",
+        cursorTheme: "BreezeX-Light",
         fontName: "",
-        cursorThemes: ["BreezeX-Dark"],
+        cursorThemes: ["BreezeX-Light"],
         iconThemes: ["Adwaita"],
         gtkThemes: ["Adwaita"]
     })
@@ -124,16 +134,16 @@ Item {
         "s=\"$HOME/.config/quickshell/scripts/settings-ctl.py\"; [ -f \"$s\" ] || s=\"$HOME/dotfiles/.config/quickshell/scripts/settings-ctl.py\"; exec python3 \"$s\" "
 
     readonly property var navItems: [
-        { key: "appearance", group: "Personalize", icon: "\ue40a", label: "Appearance",          sub: "Gaps, borders, opacity, shadows & blur" },
-        { key: "theme",      group: "Personalize", icon: "\ue1bc", label: "Theme & Wall",        sub: "Wallpaper, Matugen palette & GTK interface" },
-        { key: "windows",    group: "Personalize", icon: "\ue8f1", label: "Windows & Layout",    sub: "Tiling engine, behavior, animations & cursor" },
-        { key: "display",    group: "Hardware",    icon: "\ue30a", label: "Display & Monitors",  sub: "Resolution, scale, rotation, brightness & DPMS" },
-        { key: "input",      group: "Hardware",    icon: "\ue324", label: "Input & Touchpad",    sub: "Mouse sensitivity, touchpad gestures & keyboard" },
-        { key: "audio",      group: "Hardware",    icon: "\ue050", label: "Audio & Network",     sub: "Speakers, microphone, Wi-Fi, Bluetooth & Tailscale" },
-        { key: "system",     group: "System",      icon: "\ue429", label: "General & Power",     sub: "DND, Caffeine, Night Light & power profiles" },
-        { key: "defaults",   group: "System",      icon: "\ue5c3", label: "Default Apps",        sub: "Preferred browser, files, media, editor & docs" },
-        { key: "tools",      group: "System",      icon: "\ue312", label: "Shortcuts & Tools",   sub: "Quick-launch shell panels & maintenance actions" },
-        { key: "about",      group: "System",      icon: "\ue88e", label: "About",               sub: "Hardware, OS, kernel, storage & memory summary" }
+        { key: "appearance", group: "Personalize", icon: "\ue40a", label: "Appearance",   sub: "Gaps, borders, opacity & blur" },
+        { key: "theme",      group: "Personalize", icon: "\ue1bc", label: "Theme",        sub: "Wallpaper, palette & GTK" },
+        { key: "windows",    group: "Personalize", icon: "\ue8f1", label: "Windows",      sub: "Layout, behavior & cursor" },
+        { key: "display",    group: "Hardware",    icon: "\ue30a", label: "Display",      sub: "Scale, rotation & brightness" },
+        { key: "input",      group: "Hardware",    icon: "\ue324", label: "Input",        sub: "Mouse, touchpad & keyboard" },
+        { key: "audio",      group: "Hardware",    icon: "\ue050", label: "Audio & Net",  sub: "Volume, Wi-Fi & Bluetooth" },
+        { key: "system",     group: "System",      icon: "\ue429", label: "System",       sub: "Toggles, auto-lock & power" },
+        { key: "defaults",   group: "System",      icon: "\ue5c3", label: "Default Apps", sub: "Preferred MIME handlers" },
+        { key: "tools",      group: "System",      icon: "\ue312", label: "Tools",        sub: "Panels & quick actions" },
+        { key: "about",      group: "System",      icon: "\ue88e", label: "About",        sub: "Specs & system info" }
     ]
 
     readonly property var searchCatalog: [
@@ -173,6 +183,7 @@ Item {
         { section: "audio",      icon: "\ue62f", title: "Tailscale Network",        tags: "vpn mesh tailnet" },
         { section: "system",     icon: "\ue7f6", title: "Do Not Disturb",           tags: "dnd mute notifications" },
         { section: "system",     icon: "\uefef", title: "Caffeine",                 tags: "keep awake prevent sleep lock" },
+        { section: "system",     icon: "\ue897", title: "Auto-Lock & Idle Timeouts",tags: "autolock lock screen dpms off suspend sleep timeout inhibitor" },
         { section: "system",     icon: "\uea0b", title: "Power Profile",            tags: "performance balanced eco battery saver" },
         { section: "defaults",   icon: "\ue80b", title: "Default Apps",             tags: "browser files image video audio editor pdf" },
         { section: "tools",      icon: "\ue312", title: "Shortcuts & Quick Actions",tags: "keybinds clipboard reload sync" },
@@ -273,6 +284,14 @@ Item {
         view.inputCfg = next
         view.flashStatus("Saved " + key.replace(/_/g, " "))
         view.runCtl(["input-set", key, String(val)])
+    }
+
+    function setAutoLock(key: string, val: var): void {
+        const next = Object.assign({}, view.autoLock)
+        next[key] = val
+        view.autoLock = next
+        view.flashStatus("Saved " + key.replace(/_/g, " "))
+        view.runCtl(["autolock-set", key, String(val)])
     }
 
     function setMonitor(name: string, scale: real, transform: int): void {
@@ -426,6 +445,7 @@ Item {
                     if (p && typeof p === "object") {
                         if (p.look) view.look = Object.assign({}, view.look, p.look)
                         if (p.input) view.inputCfg = Object.assign({}, view.inputCfg, p.input)
+                        if (p.autolock) view.autoLock = Object.assign({}, view.autoLock, p.autolock)
                         if (Array.isArray(p.monitors)) view.monitors = p.monitors
                         if (p.audio) view.audio = Object.assign({}, view.audio, p.audio)
                         if (p.brightness) view.brightness = Object.assign({}, view.brightness, p.brightness)
@@ -957,34 +977,34 @@ Item {
                 visible: view.searchQuery.length === 0 && view.section === "appearance"
 
                 GroupLabel { text: "WINDOW GEOMETRY" }
-                StepperCard { icon: "\ue8f0"; label: "Gaps In"; desc: "Space between tiled windows"; value: Number(view.look.gaps_in ?? 5); minVal: 0; maxVal: 28; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("gaps_in", v) }
-                StepperCard { icon: "\ue5d0"; label: "Gaps Out"; desc: "Outer margin between windows and screen edge"; value: Number(view.look.gaps_out ?? 10); minVal: 0; maxVal: 40; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("gaps_out", v) }
-                StepperCard { icon: "\ue228"; label: "Border Size"; desc: "Active and inactive window border thickness"; value: Number(view.look.border_size ?? 2); minVal: 0; maxVal: 8; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("border_size", v) }
-                StepperCard { icon: "\ue920"; label: "Corner Radius"; desc: "Window corner roundness"; value: Number(view.look.rounding ?? 10); minVal: 0; maxVal: 28; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("rounding", v) }
-                SliderCard { icon: "\ue920"; label: "Rounding Power"; desc: "Higher values create squircle-style corners"; value: Number(view.look.rounding_power ?? 2.0); minVal: 1.0; maxVal: 4.0; stepSize: 0.1; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { rounding_power: v }); onCommitted: (v) => view.setLook("rounding_power", v) }
+                StepperCard { icon: "\ue8f0"; label: "Gaps In"; desc: ""; value: Number(view.look.gaps_in ?? 5); minVal: 0; maxVal: 28; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("gaps_in", v) }
+                StepperCard { icon: "\ue5d0"; label: "Gaps Out"; desc: ""; value: Number(view.look.gaps_out ?? 10); minVal: 0; maxVal: 40; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("gaps_out", v) }
+                StepperCard { icon: "\ue228"; label: "Border Size"; desc: ""; value: Number(view.look.border_size ?? 2); minVal: 0; maxVal: 8; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("border_size", v) }
+                StepperCard { icon: "\ue920"; label: "Corner Radius"; desc: ""; value: Number(view.look.rounding ?? 10); minVal: 0; maxVal: 28; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("rounding", v) }
+                SliderCard { icon: "\ue920"; label: "Rounding Power"; desc: "Squircle curve"; value: Number(view.look.rounding_power ?? 2.0); minVal: 1.0; maxVal: 4.0; stepSize: 0.1; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { rounding_power: v }); onCommitted: (v) => view.setLook("rounding_power", v) }
 
                 GroupLabel { text: "OPACITY & DIMMING" }
-                SliderCard { icon: "\ue91c"; label: "Active Opacity"; desc: "Opacity of the currently focused window"; value: Number(view.look.active_opacity ?? 1.0); minVal: 0.5; maxVal: 1.0; stepSize: 0.05; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { active_opacity: v }); onCommitted: (v) => view.setLook("active_opacity", v) }
-                SliderCard { icon: "\ue91c"; label: "Inactive Opacity"; desc: "Transparency of unfocused background windows"; value: Number(view.look.inactive_opacity ?? 0.9); minVal: 0.4; maxVal: 1.0; stepSize: 0.05; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { inactive_opacity: v }); onCommitted: (v) => view.setLook("inactive_opacity", v) }
-                ToggleCard { icon: "\ueb37"; label: "Dim Inactive Windows"; desc: "Subtly darken windows that do not have focus"; checked: !!view.look.dim_inactive; onToggled: view.setLook("dim_inactive", !view.look.dim_inactive) }
-                SliderCard { icon: "\ueb37"; label: "Dim Strength"; desc: "How strongly unfocused windows are darkened"; value: Number(view.look.dim_strength ?? 0.5); minVal: 0.0; maxVal: 0.85; stepSize: 0.05; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { dim_strength: v }); onCommitted: (v) => view.setLook("dim_strength", v) }
+                SliderCard { icon: "\ue91c"; label: "Active Opacity"; desc: ""; value: Number(view.look.active_opacity ?? 1.0); minVal: 0.5; maxVal: 1.0; stepSize: 0.05; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { active_opacity: v }); onCommitted: (v) => view.setLook("active_opacity", v) }
+                SliderCard { icon: "\ue91c"; label: "Inactive Opacity"; desc: ""; value: Number(view.look.inactive_opacity ?? 0.9); minVal: 0.4; maxVal: 1.0; stepSize: 0.05; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { inactive_opacity: v }); onCommitted: (v) => view.setLook("inactive_opacity", v) }
+                ToggleCard { icon: "\ueb37"; label: "Dim Inactive"; desc: ""; checked: !!view.look.dim_inactive; onToggled: view.setLook("dim_inactive", !view.look.dim_inactive) }
+                SliderCard { icon: "\ueb37"; label: "Dim Strength"; desc: ""; value: Number(view.look.dim_strength ?? 0.5); minVal: 0.0; maxVal: 0.85; stepSize: 0.05; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { dim_strength: v }); onCommitted: (v) => view.setLook("dim_strength", v) }
 
                 GroupLabel { text: "SHADOWS" }
-                ToggleCard { icon: "\ue3ab"; label: "Drop Shadows"; desc: "Render soft elevation shadows behind windows"; checked: !!view.look.shadow; onToggled: view.setLook("shadow", !view.look.shadow) }
-                StepperCard { icon: "\ue3ab"; label: "Shadow Range"; desc: "Spread radius of window drop shadows"; value: Number(view.look.shadow_range ?? 4); minVal: 0; maxVal: 28; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("shadow_range", v) }
-                StepperCard { icon: "\ue3ab"; label: "Shadow Falloff"; desc: "Render power controlling shadow softness (1–4)"; value: Number(view.look.shadow_render_power ?? 3); minVal: 1; maxVal: 4; stepSize: 1; onUpdated: (v) => view.setLook("shadow_render_power", v) }
+                ToggleCard { icon: "\ue3ab"; label: "Drop Shadows"; desc: ""; checked: !!view.look.shadow; onToggled: view.setLook("shadow", !view.look.shadow) }
+                StepperCard { icon: "\ue3ab"; label: "Shadow Range"; desc: ""; value: Number(view.look.shadow_range ?? 4); minVal: 0; maxVal: 28; stepSize: 1; suffix: "px"; onUpdated: (v) => view.setLook("shadow_range", v) }
+                StepperCard { icon: "\ue3ab"; label: "Shadow Falloff"; desc: "Softness (1–4)"; value: Number(view.look.shadow_render_power ?? 3); minVal: 1; maxVal: 4; stepSize: 1; onUpdated: (v) => view.setLook("shadow_render_power", v) }
 
                 GroupLabel { text: "BLUR & EFFECTS" }
-                ToggleCard { icon: "\ue3a5"; label: "Background Blur"; desc: "Frosted glass blur behind transparent windows"; checked: !!view.look.blur; onToggled: view.setLook("blur", !view.look.blur) }
-                StepperCard { icon: "\ue3a5"; label: "Blur Size"; desc: "Radius of the Kawase blur kernel"; value: Number(view.look.blur_size ?? 6); minVal: 1; maxVal: 16; stepSize: 1; onUpdated: (v) => view.setLook("blur_size", v) }
-                StepperCard { icon: "\ue3a5"; label: "Blur Passes"; desc: "Higher passes look smoother at slight GPU cost"; value: Number(view.look.blur_passes ?? 2); minVal: 1; maxVal: 4; stepSize: 1; onUpdated: (v) => view.setLook("blur_passes", v) }
-                SliderCard { icon: "\ue3a5"; label: "Blur Vibrancy"; desc: "Color saturation boost on blurred areas"; value: Number(view.look.blur_vibrancy ?? 0.25); minVal: 0.0; maxVal: 1.0; stepSize: 0.05; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { blur_vibrancy: v }); onCommitted: (v) => view.setLook("blur_vibrancy", v) }
-                ToggleCard { icon: "\ue53b"; label: "Blur X-Ray"; desc: "Show wallpaper directly through floating blur layers"; checked: !!view.look.blur_xray; onToggled: view.setLook("blur_xray", !view.look.blur_xray) }
-                ToggleCard { icon: "\ue9e4"; label: "Motion Blur"; desc: "Apply smooth motion blur during window animations"; checked: !!view.look.motion_blur; onToggled: view.setLook("motion_blur", !view.look.motion_blur) }
-                StepperCard { icon: "\ue9e4"; label: "Motion Blur Samples"; desc: "Sampling quality for moving windows (4–40)"; value: Number(view.look.motion_blur_samples ?? 20); minVal: 4; maxVal: 40; stepSize: 2; onUpdated: (v) => view.setLook("motion_blur_samples", v) }
+                ToggleCard { icon: "\ue3a5"; label: "Background Blur"; desc: ""; checked: !!view.look.blur; onToggled: view.setLook("blur", !view.look.blur) }
+                StepperCard { icon: "\ue3a5"; label: "Blur Size"; desc: ""; value: Number(view.look.blur_size ?? 6); minVal: 1; maxVal: 16; stepSize: 1; onUpdated: (v) => view.setLook("blur_size", v) }
+                StepperCard { icon: "\ue3a5"; label: "Blur Passes"; desc: "Higher = smoother, more GPU"; value: Number(view.look.blur_passes ?? 2); minVal: 1; maxVal: 4; stepSize: 1; onUpdated: (v) => view.setLook("blur_passes", v) }
+                SliderCard { icon: "\ue3a5"; label: "Blur Vibrancy"; desc: ""; value: Number(view.look.blur_vibrancy ?? 0.25); minVal: 0.0; maxVal: 1.0; stepSize: 0.05; isFloat: true; onMoved: (v) => view.look = Object.assign({}, view.look, { blur_vibrancy: v }); onCommitted: (v) => view.setLook("blur_vibrancy", v) }
+                ToggleCard { icon: "\ue53b"; label: "Blur X-Ray"; desc: "Show wallpaper behind floating blur"; checked: !!view.look.blur_xray; onToggled: view.setLook("blur_xray", !view.look.blur_xray) }
+                ToggleCard { icon: "\ue9e4"; label: "Motion Blur"; desc: "Global toggle (drag uses temporary blur)"; checked: !!view.look.motion_blur; onToggled: view.setLook("motion_blur", !view.look.motion_blur) }
+                StepperCard { icon: "\ue9e4"; label: "Motion Blur Samples"; desc: ""; value: Number(view.look.motion_blur_samples ?? 20); minVal: 4; maxVal: 40; stepSize: 2; onUpdated: (v) => view.setLook("motion_blur_samples", v) }
 
                 GroupLabel { text: "MISC" }
-                ToggleCard { icon: "\ue65f"; label: "Disable Hyprland Logo"; desc: "Hide default mascot/logo wallpaper fallback"; checked: !!view.look.disable_hyprland_logo; onToggled: view.setLook("disable_hyprland_logo", !view.look.disable_hyprland_logo) }
+                ToggleCard { icon: "\ue65f"; label: "Disable Hyprland Logo"; desc: ""; checked: !!view.look.disable_hyprland_logo; onToggled: view.setLook("disable_hyprland_logo", !view.look.disable_hyprland_logo) }
             }
 
             // 2. THEME & WALLPAPER
@@ -1093,7 +1113,7 @@ Item {
                     }
                 }
 
-                GroupLabel { text: "LIVE MATUGEN PALETTE (CLICK TO COPY HEX)" }
+                GroupLabel { text: "MATUGEN PALETTE" }
                 Rectangle {
                     width: themeCol.width
                     height: 92
@@ -1169,7 +1189,7 @@ Item {
                 ChoiceCard {
                     icon: "\ue51c"
                     label: "Color Scheme"
-                    desc: "Preferred light/dark mode for GTK & web apps"
+                    desc: ""
                     selectedValue: String(view.gsettings.colorScheme ?? "prefer-dark")
                     options: [
                         { label: "Prefer Dark", value: "prefer-dark" },
@@ -1181,15 +1201,15 @@ Item {
                 ChoiceCard {
                     icon: "\ue87e"
                     label: "Cursor Theme"
-                    desc: "Updates GTK, XCursor, Hyprcursor & env.lua"
-                    selectedValue: String(view.gsettings.cursorTheme ?? "BreezeX-Dark")
-                    options: (view.gsettings.cursorThemes || ["BreezeX-Dark"]).map(t => ({ label: t, value: t }))
+                    desc: ""
+                    selectedValue: String(view.gsettings.cursorTheme ?? "BreezeX-Light")
+                    options: (view.gsettings.cursorThemes || ["BreezeX-Light"]).map(t => ({ label: t, value: t }))
                     onPicked: (v) => view.setGsetting("cursor-theme", String(v), "cursorTheme")
                 }
                 ChoiceCard {
                     icon: "\ue87b"
                     label: "Icon Theme"
-                    desc: "System icon pack used by GTK apps"
+                    desc: ""
                     selectedValue: String(view.gsettings.iconTheme ?? "Adwaita")
                     options: (view.gsettings.iconThemes || ["Adwaita"]).map(t => ({ label: t, value: t }))
                     onPicked: (v) => view.setGsetting("icon-theme", String(v), "iconTheme")
@@ -1197,7 +1217,7 @@ Item {
                 ChoiceCard {
                     icon: "\ue3b8"
                     label: "GTK Theme"
-                    desc: "Widget styling for GTK applications"
+                    desc: ""
                     selectedValue: String(view.gsettings.gtkTheme ?? "Adwaita")
                     options: (view.gsettings.gtkThemes || ["Adwaita"]).map(t => ({ label: t, value: t }))
                     onPicked: (v) => view.setGsetting("gtk-theme", String(v), "gtkTheme")
@@ -1211,11 +1231,11 @@ Item {
                 spacing: 8
                 visible: view.searchQuery.length === 0 && view.section === "windows"
 
-                GroupLabel { text: "TILING ENGINE" }
+                GroupLabel { text: "TILING" }
                 ChoiceCard {
                     icon: "\ue8f1"
-                    label: "Workspace Layout"
-                    desc: "How Hyprland arranges tiled windows"
+                    label: "Layout"
+                    desc: ""
                     selectedValue: String(view.look.layout ?? "dwindle")
                     options: [
                         { label: "Dwindle", value: "dwindle" },
@@ -1224,11 +1244,11 @@ Item {
                     ]
                     onPicked: (v) => view.setLook("layout", String(v))
                 }
-                ToggleCard { icon: "\ue53b"; label: "Preserve Split (Dwindle)"; desc: "Keep split direction when closing neighboring windows"; checked: !!view.look.preserve_split; onToggled: view.setLook("preserve_split", !view.look.preserve_split) }
+                ToggleCard { icon: "\ue53b"; label: "Preserve Split"; desc: "Dwindle"; checked: !!view.look.preserve_split; onToggled: view.setLook("preserve_split", !view.look.preserve_split) }
                 ChoiceCard {
                     icon: "\ue8f0"
-                    label: "Master New Window Status"
-                    desc: "Where new windows open when using Master layout"
+                    label: "Master New Window"
+                    desc: ""
                     selectedValue: String(view.look.master_new_status ?? "master")
                     options: [
                         { label: "Master", value: "master" },
@@ -1238,17 +1258,17 @@ Item {
                     onPicked: (v) => view.setLook("master_new_status", String(v))
                 }
 
-                GroupLabel { text: "WINDOW BEHAVIOR" }
-                ToggleCard { icon: "\ue038"; label: "Animations"; desc: "Enable smooth Hyprland window, layer & workspace transitions"; checked: !!view.look.animations; onToggled: view.setLook("animations", !view.look.animations) }
-                ToggleCard { icon: "\ue89e"; label: "Resize on Border"; desc: "Click and drag window borders/gaps to resize"; checked: !!view.look.resize_on_border; onToggled: view.setLook("resize_on_border", !view.look.resize_on_border) }
-                ToggleCard { icon: "\uea0b"; label: "Allow Tearing"; desc: "Allow immediate presentation in fullscreen games to cut latency"; checked: !!view.look.allow_tearing; onToggled: view.setLook("allow_tearing", !view.look.allow_tearing) }
-                ToggleCard { icon: "\ue8d4"; label: "Focus on Activate"; desc: "Automatically focus windows that request activation"; checked: !!view.look.focus_on_activate; onToggled: view.setLook("focus_on_activate", !view.look.focus_on_activate) }
+                GroupLabel { text: "BEHAVIOR" }
+                ToggleCard { icon: "\ue038"; label: "Animations"; desc: ""; checked: !!view.look.animations; onToggled: view.setLook("animations", !view.look.animations) }
+                ToggleCard { icon: "\ue89e"; label: "Resize on Border"; desc: ""; checked: !!view.look.resize_on_border; onToggled: view.setLook("resize_on_border", !view.look.resize_on_border) }
+                ToggleCard { icon: "\uea0b"; label: "Allow Tearing"; desc: "Lower fullscreen game latency"; checked: !!view.look.allow_tearing; onToggled: view.setLook("allow_tearing", !view.look.allow_tearing) }
+                ToggleCard { icon: "\ue8d4"; label: "Focus on Activate"; desc: ""; checked: !!view.look.focus_on_activate; onToggled: view.setLook("focus_on_activate", !view.look.focus_on_activate) }
 
                 GroupLabel { text: "CURSOR" }
                 ChoiceCard {
                     icon: "\ue87e"
                     label: "Cursor Size"
-                    desc: "Applies immediately and persists to env.lua"
+                    desc: ""
                     selectedValue: view.cursorSize
                     options: [
                         { label: "16", value: 16 },
@@ -1263,7 +1283,7 @@ Item {
                 ChoiceCard {
                     icon: "\ue3a7"
                     label: "Auto-Hide Idle Cursor"
-                    desc: "Seconds of inactivity before hiding the pointer"
+                    desc: ""
                     selectedValue: Math.round(Number(view.look.cursor_inactive_timeout ?? 0))
                     options: [
                         { label: "Never", value: 0 },
@@ -1274,8 +1294,8 @@ Item {
                     ]
                     onPicked: (v) => view.setLook("cursor_inactive_timeout", Number(v))
                 }
-                SliderCard { icon: "\ue8ff"; label: "Cursor Zoom Factor"; desc: "Screen magnification factor around pointer"; value: Number(view.look.cursor_zoom_factor ?? 1.0); minVal: 1.0; maxVal: 2.5; stepSize: 0.1; isFloat: true; suffix: "x"; onMoved: (v) => view.look = Object.assign({}, view.look, { cursor_zoom_factor: v }); onCommitted: (v) => view.setLook("cursor_zoom_factor", v) }
-                ToggleCard { icon: "\ue323"; label: "Disable Cursor Warps"; desc: "Keep pointer in place when switching focus via keyboard"; checked: !!view.look.cursor_no_warps; onToggled: view.setLook("cursor_no_warps", !view.look.cursor_no_warps) }
+                SliderCard { icon: "\ue8ff"; label: "Cursor Zoom"; desc: ""; value: Number(view.look.cursor_zoom_factor ?? 1.0); minVal: 1.0; maxVal: 2.5; stepSize: 0.1; isFloat: true; suffix: "x"; onMoved: (v) => view.look = Object.assign({}, view.look, { cursor_zoom_factor: v }); onCommitted: (v) => view.setLook("cursor_zoom_factor", v) }
+                ToggleCard { icon: "\ue323"; label: "Disable Cursor Warps"; desc: ""; checked: !!view.look.cursor_no_warps; onToggled: view.setLook("cursor_no_warps", !view.look.cursor_no_warps) }
             }
 
             // 4. DISPLAY & MONITORS
@@ -1362,8 +1382,8 @@ Item {
 
                         ChoiceCard {
                             icon: "\ue85b"
-                            label: "Display Scale (" + monWrap.modelData.name + ")"
-                            desc: "UI scaling factor persisted to monitors.lua"
+                            label: "Scale (" + monWrap.modelData.name + ")"
+                            desc: ""
                             selectedValue: Number(monWrap.modelData.scale)
                             options: [
                                 { label: "0.75×", value: 0.75 },
@@ -1379,10 +1399,10 @@ Item {
                         ChoiceCard {
                             icon: "\ue41a"
                             label: "Rotation (" + monWrap.modelData.name + ")"
-                            desc: "Screen orientation transform"
+                            desc: ""
                             selectedValue: Number(monWrap.modelData.transform)
                             options: [
-                                { label: "0° Normal", value: 0 },
+                                { label: "0°", value: 0 },
                                 { label: "90°", value: 1 },
                                 { label: "180°", value: 2 },
                                 { label: "270°", value: 3 }
@@ -1396,8 +1416,8 @@ Item {
                 SliderCard {
                     visible: !!view.brightness.available
                     icon: "\ue518"
-                    label: "Screen Brightness"
-                    desc: String(view.brightness.device || "Display backlight")
+                    label: "Brightness"
+                    desc: String(view.brightness.device || "")
                     value: Number(view.brightness.percent ?? 100)
                     minVal: 1
                     maxVal: 100
@@ -1409,11 +1429,11 @@ Item {
                         view.flashStatus("Brightness → " + Math.round(v) + "%")
                     }
                 }
-                ToggleCard { icon: "\ue51c"; label: "Night Light"; desc: "Warm color temperature using hyprsunset to reduce eye strain"; checked: view.nightLightEnabled; onToggled: view.toggleNightLight() }
+                ToggleCard { icon: "\ue51c"; label: "Night Light"; desc: ""; checked: view.nightLightEnabled; onToggled: view.toggleNightLight() }
 
-                GroupLabel { text: "POWER SAVING (DPMS)" }
-                ToggleCard { icon: "\ue323"; label: "Mouse Move Wakes Display"; desc: "Turn monitor back on when moving the mouse"; checked: !!view.look.mouse_move_enables_dpms; onToggled: view.setLook("mouse_move_enables_dpms", !view.look.mouse_move_enables_dpms) }
-                ToggleCard { icon: "\ue312"; label: "Key Press Wakes Display"; desc: "Turn monitor back on when pressing any key"; checked: !!view.look.key_press_enables_dpms; onToggled: view.setLook("key_press_enables_dpms", !view.look.key_press_enables_dpms) }
+                GroupLabel { text: "DPMS" }
+                ToggleCard { icon: "\ue323"; label: "Mouse Wakes Display"; desc: ""; checked: !!view.look.mouse_move_enables_dpms; onToggled: view.setLook("mouse_move_enables_dpms", !view.look.mouse_move_enables_dpms) }
+                ToggleCard { icon: "\ue312"; label: "Key Wakes Display"; desc: ""; checked: !!view.look.key_press_enables_dpms; onToggled: view.setLook("key_press_enables_dpms", !view.look.key_press_enables_dpms) }
             }
 
             // 5. INPUT & TOUCHPAD
@@ -1423,11 +1443,11 @@ Item {
                 spacing: 8
                 visible: view.searchQuery.length === 0 && view.section === "input"
 
-                GroupLabel { text: "MOUSE & POINTER" }
+                GroupLabel { text: "MOUSE" }
                 SliderCard {
                     icon: "\ue323"
-                    label: "Pointer Sensitivity"
-                    desc: "Global libinput pointer speed (-1.00 to 1.00)"
+                    label: "Sensitivity"
+                    desc: ""
                     value: Number(view.inputCfg.sensitivity ?? 0)
                     minVal: -1.0
                     maxVal: 1.0
@@ -1438,8 +1458,8 @@ Item {
                 }
                 ChoiceCard {
                     icon: "\ue9e4"
-                    label: "Acceleration Profile"
-                    desc: "Flat removes acceleration for raw 1:1 mouse input"
+                    label: "Acceleration"
+                    desc: ""
                     selectedValue: String(view.inputCfg.accel_profile ?? "")
                     options: [
                         { label: "Default", value: "" },
@@ -1451,32 +1471,32 @@ Item {
                 ChoiceCard {
                     icon: "\ue323"
                     label: "Focus Follows Mouse"
-                    desc: "How pointer movement switches window focus"
+                    desc: ""
                     selectedValue: Number(view.inputCfg.follow_mouse ?? 1)
                     options: [
-                        { label: "Click Only", value: 0 },
+                        { label: "Click", value: 0 },
                         { label: "Follow", value: 1 },
                         { label: "Loose", value: 2 },
                         { label: "Separate", value: 3 }
                     ]
                     onPicked: (v) => view.setInput("follow_mouse", Number(v))
                 }
-                ToggleCard { icon: "\ue8d4"; label: "Natural Scroll (Mouse)"; desc: "Invert scroll wheel direction for mice"; checked: !!view.inputCfg.natural_scroll; onToggled: view.setInput("natural_scroll", !view.inputCfg.natural_scroll) }
+                ToggleCard { icon: "\ue8d4"; label: "Natural Scroll"; desc: "Mouse"; checked: !!view.inputCfg.natural_scroll; onToggled: view.setInput("natural_scroll", !view.inputCfg.natural_scroll) }
 
                 GroupLabel { text: "TOUCHPAD" }
-                ToggleCard { icon: "\ue324"; label: "Natural Scroll (Touchpad)"; desc: "Move content directly with two fingers"; checked: !!view.inputCfg.touchpad_natural_scroll; onToggled: view.setInput("touchpad_natural_scroll", !view.inputCfg.touchpad_natural_scroll) }
-                ToggleCard { icon: "\ue324"; label: "Tap to Click"; desc: "Single-finger tap registers as a left click"; checked: !!view.inputCfg.touchpad_tap_to_click; onToggled: view.setInput("touchpad_tap_to_click", !view.inputCfg.touchpad_tap_to_click) }
-                ToggleCard { icon: "\ue312"; label: "Disable While Typing"; desc: "Ignore accidental palm touches while using keyboard"; checked: !!view.inputCfg.touchpad_dwt; onToggled: view.setInput("touchpad_dwt", !view.inputCfg.touchpad_dwt) }
-                ToggleCard { icon: "\ue324"; label: "Clickfinger Behavior"; desc: "2-finger click = right click, 3-finger = middle click"; checked: !!view.inputCfg.touchpad_clickfinger; onToggled: view.setInput("touchpad_clickfinger", !view.inputCfg.touchpad_clickfinger) }
-                ToggleCard { icon: "\ue323"; label: "Middle Button Emulation"; desc: "Pressing left + right together sends middle click"; checked: !!view.inputCfg.touchpad_middle_emulation; onToggled: view.setInput("touchpad_middle_emulation", !view.inputCfg.touchpad_middle_emulation) }
+                ToggleCard { icon: "\ue324"; label: "Natural Scroll"; desc: ""; checked: !!view.inputCfg.touchpad_natural_scroll; onToggled: view.setInput("touchpad_natural_scroll", !view.inputCfg.touchpad_natural_scroll) }
+                ToggleCard { icon: "\ue324"; label: "Tap to Click"; desc: ""; checked: !!view.inputCfg.touchpad_tap_to_click; onToggled: view.setInput("touchpad_tap_to_click", !view.inputCfg.touchpad_tap_to_click) }
+                ToggleCard { icon: "\ue312"; label: "Disable While Typing"; desc: ""; checked: !!view.inputCfg.touchpad_dwt; onToggled: view.setInput("touchpad_dwt", !view.inputCfg.touchpad_dwt) }
+                ToggleCard { icon: "\ue324"; label: "Clickfinger"; desc: "2-finger right, 3-finger middle"; checked: !!view.inputCfg.touchpad_clickfinger; onToggled: view.setInput("touchpad_clickfinger", !view.inputCfg.touchpad_clickfinger) }
+                ToggleCard { icon: "\ue323"; label: "Middle Emulation"; desc: "Left + right = middle click"; checked: !!view.inputCfg.touchpad_middle_emulation; onToggled: view.setInput("touchpad_middle_emulation", !view.inputCfg.touchpad_middle_emulation) }
                 SliderCard {
                     icon: "\ue9e4"
-                    label: "Touchpad Scroll Speed"
-                    desc: "Multiplier for two-finger scroll distance"
+                    label: "Scroll Speed"
+                    desc: "Touchpad factor"
                     value: Number(view.inputCfg.touchpad_scroll_factor ?? 1.0)
                     minVal: 0.2
                     maxVal: 2.5
-                    stepSize: 0.1
+                    stepSize: 0.05
                     isFloat: true
                     suffix: "×"
                     onMoved: (v) => view.inputCfg = Object.assign({}, view.inputCfg, { touchpad_scroll_factor: v })
@@ -1486,8 +1506,8 @@ Item {
                 GroupLabel { text: "KEYBOARD" }
                 ChoiceCard {
                     icon: "\ue312"
-                    label: "Keyboard Layout"
-                    desc: "Active XKB layout persisted to input.lua"
+                    label: "Layout"
+                    desc: ""
                     selectedValue: String(view.inputCfg.kb_layout ?? "us")
                     options: [
                         { label: "US", value: "us" },
@@ -1503,8 +1523,8 @@ Item {
                     ]
                     onPicked: (v) => view.setInput("kb_layout", String(v))
                 }
-                StepperCard { icon: "\ue9e4"; label: "Repeat Rate"; desc: "Repeated characters per second when holding a key"; value: Number(view.inputCfg.repeat_rate ?? 25); minVal: 10; maxVal: 80; stepSize: 5; suffix: "/s"; onUpdated: (v) => view.setInput("repeat_rate", v) }
-                StepperCard { icon: "\ue855"; label: "Repeat Delay"; desc: "Milliseconds before a held key starts repeating"; value: Number(view.inputCfg.repeat_delay ?? 600); minVal: 150; maxVal: 1000; stepSize: 50; suffix: "ms"; onUpdated: (v) => view.setInput("repeat_delay", v) }
+                StepperCard { icon: "\ue9e4"; label: "Repeat Rate"; desc: ""; value: Number(view.inputCfg.repeat_rate ?? 25); minVal: 10; maxVal: 80; stepSize: 5; suffix: "/s"; onUpdated: (v) => view.setInput("repeat_rate", v) }
+                StepperCard { icon: "\ue855"; label: "Repeat Delay"; desc: ""; value: Number(view.inputCfg.repeat_delay ?? 600); minVal: 150; maxVal: 1000; stepSize: 50; suffix: "ms"; onUpdated: (v) => view.setInput("repeat_delay", v) }
             }
 
             // 6. AUDIO & NETWORK
@@ -1514,11 +1534,11 @@ Item {
                 spacing: 8
                 visible: view.searchQuery.length === 0 && view.section === "audio"
 
-                GroupLabel { text: "AUDIO (PIPEWIRE)" }
+                GroupLabel { text: "AUDIO" }
                 SliderCard {
                     icon: view.audio.sinkMuted ? "\ue04f" : "\ue050"
                     label: "Output Volume"
-                    desc: "Default audio sink level (up to 150% boost)"
+                    desc: ""
                     value: Number(view.audio.sinkVolume ?? 0)
                     minVal: 0
                     maxVal: 150
@@ -1530,11 +1550,11 @@ Item {
                         view.flashStatus("Output → " + Math.round(v) + "%")
                     }
                 }
-                ToggleCard { icon: view.audio.sinkMuted ? "\ue04f" : "\ue050"; label: "Mute Speakers"; desc: "Silence default audio output device"; checked: !!view.audio.sinkMuted; onToggled: view.setAudioMute("sink", !view.audio.sinkMuted) }
+                ToggleCard { icon: view.audio.sinkMuted ? "\ue04f" : "\ue050"; label: "Mute Speakers"; desc: ""; checked: !!view.audio.sinkMuted; onToggled: view.setAudioMute("sink", !view.audio.sinkMuted) }
                 SliderCard {
                     icon: view.audio.sourceMuted ? "\ue02b" : "\ue029"
                     label: "Microphone Volume"
-                    desc: "Default audio input / capture gain"
+                    desc: ""
                     value: Number(view.audio.sourceVolume ?? 0)
                     minVal: 0
                     maxVal: 150
@@ -1546,22 +1566,22 @@ Item {
                         view.flashStatus("Mic → " + Math.round(v) + "%")
                     }
                 }
-                ToggleCard { icon: view.audio.sourceMuted ? "\ue02b" : "\ue029"; label: "Mute Microphone"; desc: "Disable default audio input capture"; checked: !!view.audio.sourceMuted; onToggled: view.setAudioMute("source", !view.audio.sourceMuted) }
+                ToggleCard { icon: view.audio.sourceMuted ? "\ue02b" : "\ue029"; label: "Mute Microphone"; desc: ""; checked: !!view.audio.sourceMuted; onToggled: view.setAudioMute("source", !view.audio.sourceMuted) }
 
                 GroupLabel { text: "CONNECTIVITY" }
                 ToggleCard {
                     icon: view.radios.wifi ? "\ue63e" : "\ue648"
                     label: "Wi-Fi"
                     desc: view.radios.wifi
-                        ? ((view.radios.wifiSsid && view.radios.wifiSsid.length > 0) ? ("Connected to " + view.radios.wifiSsid) : "Enabled — not connected")
-                        : "Wireless radio disabled"
+                        ? ((view.radios.wifiSsid && view.radios.wifiSsid.length > 0) ? view.radios.wifiSsid : "Disconnected")
+                        : "Off"
                     checked: !!view.radios.wifi
                     onToggled: view.setRadio("wifi", !view.radios.wifi)
                 }
                 ToggleCard {
                     icon: view.radios.bluetooth ? "\ue1a7" : "\ue1a9"
                     label: "Bluetooth"
-                    desc: view.radios.bluetooth ? "Adapter powered on" : "Adapter powered off"
+                    desc: view.radios.bluetooth ? "On" : "Off"
                     checked: !!view.radios.bluetooth
                     onToggled: view.setRadio("bluetooth", !view.radios.bluetooth)
                 }
@@ -1588,8 +1608,8 @@ Item {
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 1
-                            Text { text: "Tailscale Mesh Network"; font.family: "Rubik"; font.weight: Font.Medium; font.pixelSize: 13; color: Colors.text }
-                            Text { text: "View tailnet devices and IP addresses (Super + Ctrl + I)"; font.family: "Rubik"; font.pixelSize: 11; color: Colors.textMuted; opacity: 0.78 }
+                            Text { text: "Tailscale"; font.family: "Rubik"; font.weight: Font.Medium; font.pixelSize: 13; color: Colors.text }
+                            Text { text: "Super + Ctrl + I"; font.family: "Rubik"; font.pixelSize: 11; color: Colors.textMuted; opacity: 0.78 }
                         }
                     }
                     Text {
@@ -1611,11 +1631,93 @@ Item {
                 spacing: 8
                 visible: view.searchQuery.length === 0 && view.section === "system"
 
-                GroupLabel { text: "SESSION TOGGLES" }
-                ToggleCard { icon: "\ue7f6"; label: "Do Not Disturb"; desc: "Mute notification popups while still logging history"; checked: view.dndEnabled; onToggled: view.toggleDnd() }
-                ToggleCard { icon: "\uefef"; label: "Caffeine"; desc: "Keep display awake and prevent idle locking"; checked: view.caffeineEnabled; onToggled: view.toggleCaffeine() }
-                ToggleCard { icon: "\ue51c"; label: "Night Light"; desc: "Warm color tint using hyprsunset"; checked: view.nightLightEnabled; onToggled: view.toggleNightLight() }
-                ToggleCard { icon: "\ue038"; label: "Animations"; desc: "Master switch for all Hyprland animations"; checked: !!view.look.animations; onToggled: view.setLook("animations", !view.look.animations) }
+                GroupLabel { text: "TOGGLES" }
+                ToggleCard { icon: "\ue7f6"; label: "Do Not Disturb"; desc: ""; checked: view.dndEnabled; onToggled: view.toggleDnd() }
+                ToggleCard { icon: "\uefef"; label: "Caffeine"; desc: "Keep awake"; checked: view.caffeineEnabled; onToggled: view.toggleCaffeine() }
+                ToggleCard { icon: "\ue51c"; label: "Night Light"; desc: ""; checked: view.nightLightEnabled; onToggled: view.toggleNightLight() }
+                ToggleCard { icon: "\ue038"; label: "Animations"; desc: ""; checked: !!view.look.animations; onToggled: view.setLook("animations", !view.look.animations) }
+
+                GroupLabel { text: "AUTO-LOCK & IDLE" }
+                ToggleCard {
+                    icon: "\ue897"
+                    label: "Auto-Lock"
+                    desc: ""
+                    checked: !!view.autoLock.lock_enabled
+                    onToggled: view.setAutoLock("lock_enabled", !view.autoLock.lock_enabled)
+                }
+                ChoiceCard {
+                    visible: !!view.autoLock.lock_enabled
+                    icon: "\ue8b5"
+                    label: "Lock After"
+                    desc: ""
+                    selectedValue: Number(view.autoLock.lock_timeout ?? 180)
+                    options: [
+                        { label: "30s", value: 30 },
+                        { label: "1m",  value: 60 },
+                        { label: "2m",  value: 120 },
+                        { label: "3m",  value: 180 },
+                        { label: "5m",  value: 300 },
+                        { label: "10m", value: 600 },
+                        { label: "15m", value: 900 },
+                        { label: "30m", value: 1800 }
+                    ]
+                    onPicked: (v) => view.setAutoLock("lock_timeout", Number(v))
+                }
+                ToggleCard {
+                    icon: "\ue30a"
+                    label: "Display Off (DPMS)"
+                    desc: ""
+                    checked: !!view.autoLock.dpms_enabled
+                    onToggled: view.setAutoLock("dpms_enabled", !view.autoLock.dpms_enabled)
+                }
+                ChoiceCard {
+                    visible: !!view.autoLock.dpms_enabled
+                    icon: "\ue425"
+                    label: "Display Off After"
+                    desc: ""
+                    selectedValue: Number(view.autoLock.dpms_timeout ?? 210)
+                    options: [
+                        { label: "30s",  value: 30 },
+                        { label: "1m",   value: 60 },
+                        { label: "2m",   value: 120 },
+                        { label: "3.5m", value: 210 },
+                        { label: "5m",   value: 300 },
+                        { label: "10m",  value: 600 },
+                        { label: "15m",  value: 900 },
+                        { label: "30m",  value: 1800 }
+                    ]
+                    onPicked: (v) => view.setAutoLock("dpms_timeout", Number(v))
+                }
+                ToggleCard {
+                    icon: "\uef44"
+                    label: "Auto-Suspend"
+                    desc: ""
+                    checked: !!view.autoLock.suspend_enabled
+                    onToggled: view.setAutoLock("suspend_enabled", !view.autoLock.suspend_enabled)
+                }
+                ChoiceCard {
+                    visible: !!view.autoLock.suspend_enabled
+                    icon: "\ue855"
+                    label: "Suspend After"
+                    desc: ""
+                    selectedValue: Number(view.autoLock.suspend_timeout ?? 900)
+                    options: [
+                        { label: "5m",  value: 300 },
+                        { label: "10m", value: 600 },
+                        { label: "15m", value: 900 },
+                        { label: "30m", value: 1800 },
+                        { label: "45m", value: 2700 },
+                        { label: "1h",  value: 3600 }
+                    ]
+                    onPicked: (v) => view.setAutoLock("suspend_timeout", Number(v))
+                }
+                ToggleCard {
+                    icon: "\ue0c8"
+                    label: "Respect Inhibitors"
+                    desc: "Fullscreen apps pause idle"
+                    checked: !!view.autoLock.respect_inhibitors
+                    onToggled: view.setAutoLock("respect_inhibitors", !view.autoLock.respect_inhibitors)
+                }
 
                 GroupLabel { text: "POWER PROFILE" }
                 Row {
@@ -1625,9 +1727,9 @@ Item {
 
                     Repeater {
                         model: [
-                            { key: "battery",     label: "Power Saver", sub: "Cool, quiet & longer battery", icon: "\uea35", prof: PowerProfile.PowerSaver },
-                            { key: "balanced",    label: "Balanced",    sub: "Everyday performance & noise", icon: "\uef4e", prof: PowerProfile.Balanced },
-                            { key: "performance", label: "Performance", sub: "Max CPU clocks & response",    icon: "\uea0b", prof: PowerProfile.Performance }
+                            { key: "battery",     label: "Power Saver", sub: "Cool & quiet",  icon: "\uea35", prof: PowerProfile.PowerSaver },
+                            { key: "balanced",    label: "Balanced",    sub: "Default",       icon: "\uef4e", prof: PowerProfile.Balanced },
+                            { key: "performance", label: "Performance", sub: "Max clocks",    icon: "\uea0b", prof: PowerProfile.Performance }
                         ]
                         delegate: Rectangle {
                             id: ppCard
@@ -1742,7 +1844,7 @@ Item {
                 spacing: 8
                 visible: view.searchQuery.length === 0 && view.section === "defaults"
 
-                GroupLabel { text: "XDG DEFAULT HANDLERS" }
+                GroupLabel { text: "DEFAULT HANDLERS" }
                 Repeater {
                     model: view.categories
                     delegate: Rectangle {
@@ -1898,7 +2000,7 @@ Item {
                 spacing: 10
                 visible: view.searchQuery.length === 0 && view.section === "tools"
 
-                GroupLabel { text: "SHELL PANELS" }
+                GroupLabel { text: "PANELS" }
                 Grid {
                     width: toolsCol.width
                     columns: 2
@@ -2200,7 +2302,7 @@ Item {
                     }
                 }
 
-                GroupLabel { text: "HARDWARE & SOFTWARE" }
+                GroupLabel { text: "SYSTEM" }
                 Rectangle {
                     width: aboutCol.width
                     height: specCol.implicitHeight + 16

@@ -228,3 +228,7 @@ paru() {
         command paru "$@"
     fi
 }
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/flaxenox/.local/bin:$PATH"

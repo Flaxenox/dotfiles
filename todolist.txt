@@ -1,2 +1,2 @@
-upgrade the installer 
-fter 15 secs i cannot use my fingerprint after locking
+#upgrade the installer
+#make a screensaver

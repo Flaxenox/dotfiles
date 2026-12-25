@@ -32,3 +32,10 @@ hl.window_rule({
     center = true,
     size   = "960 640",
 })
+
+-- Bring focused floating window to front
+hl.on("window.active", function(win)
+    if win ~= nil and win.floating then
+        hl.dispatch(hl.dsp.window.bring_to_top())
+    end
+end)

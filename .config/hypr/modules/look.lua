@@ -11,7 +11,7 @@ hl.config({
       inactive_border = colors.inactive,
     },
 
-    resize_on_border = false,
+    resize_on_border = true,
     allow_tearing    = false,
     layout           = "dwindle",
   },
@@ -42,7 +42,7 @@ hl.config({
     },
 
     motion_blur      = {
-      enabled = true,
+      enabled = false,
       samples = 20,
     },
   },
@@ -80,20 +80,19 @@ hl.curve("linear", { type = "bezier", points = { { 0, 0 }, { 1, 1 } } })
 hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1 } } })
 hl.curve("quick", { type = "bezier", points = { { 0.15, 0 }, { 0.1, 1 } } })
 hl.curve("wsSlide", { type = "bezier", points = { { 0.16, 1 }, { 0.3, 1 } } })
-hl.curve("winIn", { type = "bezier", points = { { 0.12, 1 }, { 0.25, 1 } } })
-hl.curve("winOut", { type = "bezier", points = { { 0.2, 1 }, { 0.3, 1 } } })
-hl.curve("winSpring", { type = "spring", mass = 1, stiffness = 380, damping = 32 })
+hl.curve("winPop", { type = "bezier", points = { { 0.2, 1.08 }, { 0.32, 1 } } })
+hl.curve("winSmooth", { type = "bezier", points = { { 0.25, 0.85 }, { 0.35, 1 } } })
 
 -- Animations
 hl.animation({ leaf = "global", enabled = true, speed = 10, bezier = "default" })
 hl.animation({ leaf = "border", enabled = true, speed = 5.39, bezier = "easeOutQuint" })
-hl.animation({ leaf = "windows", enabled = true, speed = 3.4, spring = "winSpring" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.2, spring = "winSpring", style = "popin 68%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 2.6, bezier = "winOut", style = "popin 72%" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 3.5, bezier = "winIn" })
-hl.animation({ leaf = "fadeIn", enabled = true, speed = 2.2, bezier = "winIn" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 2.1, bezier = "winOut" })
-hl.animation({ leaf = "fade", enabled = true, speed = 2.8, bezier = "winOut" })
+hl.animation({ leaf = "windows", enabled = true, speed = 4.0, bezier = "winSmooth" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.0, bezier = "winPop", style = "popin 72%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 3.2, bezier = "winSmooth", style = "popin 72%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 4.0, bezier = "winSmooth" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 3.0, bezier = "winSmooth" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 2.6, bezier = "winSmooth" })
+hl.animation({ leaf = "fade", enabled = true, speed = 3.0, bezier = "winSmooth" })
 hl.animation({ leaf = "layers", enabled = true, speed = 3.81, bezier = "easeOutQuint" })
 hl.animation({ leaf = "layersIn", enabled = true, speed = 4, bezier = "easeOutQuint", style = "fade" })
 hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "linear", style = "fade" })
@@ -103,6 +102,6 @@ hl.animation({ leaf = "workspaces", enabled = true, speed = 4.2, bezier = "wsSli
 hl.animation({ leaf = "workspacesIn", enabled = true, speed = 4.2, bezier = "wsSlide", style = "slide" })
 hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.2, bezier = "wsSlide", style = "slide" })
 hl.animation({ leaf = "zoomFactor", enabled = true, speed = 7, bezier = "quick" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 4.5, bezier = "wsSlide", style = "slidevert" })
-hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 4.5, bezier = "wsSlide", style = "slidevert" })
-hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 4.0, bezier = "wsSlide", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 4.2, bezier = "wsSlide", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 4.2, bezier = "wsSlide", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 4.2, bezier = "wsSlide", style = "slidevert" })

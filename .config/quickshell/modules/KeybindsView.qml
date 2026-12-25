@@ -90,6 +90,8 @@ Item {
         if (r.includes("resources toggle")) return "Resource monitor"
         if (r.includes("tailscale toggle")) return "Tailscale menu"
         if (r.includes("clipboard toggle")) return "Clipboard history"
+        if (r.includes("emoji toggle")) return "Emoji selector"
+        if (r.includes("terminal toggle")) return "Floating terminal"
         if (r.includes("keybinds toggle")) return "Keyboard shortcuts"
         if (r.includes("settings toggle")) return "Settings panel"
         if (r.includes("notifications toggle")) return "Notifications"
@@ -105,6 +107,7 @@ Item {
         if (r.includes("screenshot region")) return "Screenshot region"
         if (r.includes("screenshot full")) return "Screenshot full"
         if (r.includes("kitty -e agy")) return "Launch Agy"
+        if (r.includes("agy toggle")) return "Agy view"
         if (r.includes("exec_cmd(terminal)")) return "Open terminal (kitty)"
         if (r.includes("exec_cmd(fileManager)")) return "File manager (kura)"
         if (r.includes("kura --new-window")) return "File manager (kura)"
@@ -113,6 +116,7 @@ Item {
         if (r.includes("window.close()")) return "Close window"
         if (r.includes("hyprshutdown") || r.includes("hl.dsp.exit()")) return "Exit Hyprland"
         if (r.includes("window.float")) return "Toggle float"
+        if (r.includes("window.fullscreen")) return "Toggle fullscreen"
         if (r.includes("window.pseudo")) return "Toggle pseudo"
         if (r.includes("togglesplit")) return "Toggle split"
         if (r.includes("toggle_special")) return "Toggle scratchpad"
@@ -278,6 +282,62 @@ Item {
             out.push(b)
         }
         return out
+    }
+
+    property var expandedGroups: ({ "Windows": true, "Workspaces": true, "Apps & Panels": true, "System": true })
+
+    function bindCategory(b): string {
+        const a = String(b.action ?? "").toLowerCase()
+        if (a.includes("workspace") || a.includes("scratchpad"))
+            return "Workspaces"
+        if (a.includes("window") || a.includes("focus ") || a.includes("float") || a.includes("fullscreen") || a.includes("pseudo") || a.includes("split"))
+            return "Windows"
+        if (a.includes("lock") || a.includes("exit") || a.includes("screenshot") || a.includes("volume") || a.includes("mute") || a.includes("brightness") || a.includes("media") || a.includes("play") || a.includes("track"))
+            return "System"
+        return "Apps & Panels"
+    }
+
+    function toggleGroup(name: string): void {
+        const next = Object.assign({}, view.expandedGroups)
+        next[name] = !next[name]
+        view.expandedGroups = next
+    }
+
+    readonly property var groupedBinds: {
+        const order = ["Windows", "Workspaces", "Apps & Panels", "System"]
+        const buckets = {}
+        for (let i = 0; i < order.length; i++)
+            buckets[order[i]] = []
+        for (let i = 0; i < view.visibleBinds.length; i++) {
+            const b = view.visibleBinds[i]
+            buckets[view.bindCategory(b)].push(b)
+        }
+        const out = []
+        for (let i = 0; i < order.length; i++) {
+            const name = order[i]
+            if (buckets[name].length > 0)
+                out.push({ name: name, items: buckets[name] })
+        }
+        return out
+    }
+
+    readonly property var treeColumns: {
+        const left = []
+        const right = []
+        let lh = 0
+        let rh = 0
+        for (let i = 0; i < view.groupedBinds.length; i++) {
+            const g = view.groupedBinds[i]
+            const h = 1 + (view.expandedGroups[g.name] !== false ? g.items.length : 0)
+            if (lh <= rh) {
+                left.push(g)
+                lh += h
+            } else {
+                right.push(g)
+                rh += h
+            }
+        }
+        return [left, right]
     }
 
     function toggleModifier(id: string): void {
@@ -596,7 +656,7 @@ Item {
         }
     }
 
-    // Compact 2-column shortcuts reference list
+    // Compact real tree layout (2 balanced columns, zero wasted card space)
     Flickable {
         id: listScroll
         anchors.top: kbTray.bottom
@@ -606,81 +666,162 @@ Item {
         anchors.topMargin: 10
         anchors.leftMargin: 18
         anchors.rightMargin: 18
-        anchors.bottomMargin: 14
+        anchors.bottomMargin: 12
         clip: true
         contentWidth: width
-        contentHeight: bindGrid.implicitHeight
+        contentHeight: treeRow.implicitHeight
         boundsBehavior: Flickable.StopAtBounds
 
-        Grid {
-            id: bindGrid
+        Row {
+            id: treeRow
             width: listScroll.width
-            columns: 2
-            columnSpacing: 8
-            rowSpacing: 6
+            spacing: 16
 
             Repeater {
-                model: view.visibleBinds
-                delegate: Rectangle {
-                    id: bRow
+                model: view.treeColumns
+                delegate: Column {
+                    id: colWrap
                     required property var modelData
-                    readonly property bool isMatch: view.activeModMatch(bRow.modelData)
-                    readonly property bool isSel: view.selectedBindSig === bRow.modelData.sig
+                    width: (treeRow.width - treeRow.spacing) / 2
+                    spacing: 10
 
-                    width: (bindGrid.width - bindGrid.columnSpacing) / 2
-                    height: 30
-                    radius: 10
-                    color: isSel
-                        ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.20)
-                        : (isMatch
-                            ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.09)
-                            : (rowHover.hovered ? Colors.surfaceAlt : Colors.background))
-                    border.width: 1
-                    border.color: (isSel || isMatch) ? Colors.primary : (rowHover.hovered ? Colors.secondary : Colors.border)
+                    Repeater {
+                        model: colWrap.modelData
+                        delegate: Column {
+                            id: groupNode
+                            required property var modelData
+                            readonly property bool isOpen: view.expandedGroups[groupNode.modelData.name] !== false
+                            width: colWrap.width
+                            spacing: 0
 
-                    Behavior on color { ColorAnimation { duration: 110 } }
-                    Behavior on border.color { ColorAnimation { duration: 110 } }
+                            // Minimal tree branch root
+                            Item {
+                                width: groupNode.width
+                                height: 22
 
-                    HoverHandler { id: rowHover }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: view.selectBind(bRow.modelData)
-                    }
+                                HoverHandler { id: grpHover }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: view.toggleGroup(groupNode.modelData.name)
+                                }
 
-                    Text {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - comboPill.width - 26
-                        elide: Text.ElideRight
-                        text: bRow.modelData.action
-                        font.family: "Rubik"
-                        font.weight: (bRow.isMatch || bRow.isSel) ? Font.Medium : Font.Normal
-                        font.pixelSize: 12
-                        color: (bRow.isMatch || bRow.isSel) ? Colors.text : Colors.textMuted
-                    }
+                                Row {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 5
 
-                    Rectangle {
-                        id: comboPill
-                        anchors.right: parent.right
-                        anchors.rightMargin: 6
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: 20
-                        width: comboLbl.implicitWidth + 12
-                        radius: 6
-                        color: (bRow.isMatch || bRow.isSel)
-                            ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.22)
-                            : Colors.surfaceAlt
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: groupNode.isOpen ? "▾" : "▸"
+                                        font.family: "Rubik"
+                                        font.pixelSize: 11
+                                        color: Colors.primary
+                                    }
 
-                        Text {
-                            id: comboLbl
-                            anchors.centerIn: parent
-                            text: bRow.modelData.combo
-                            font.family: "Rubik"
-                            font.weight: Font.Medium
-                            font.pixelSize: 10
-                            color: (bRow.isMatch || bRow.isSel) ? Colors.primary : Colors.secondary
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: groupNode.modelData.name
+                                        font.family: "Rubik"
+                                        font.weight: Font.Bold
+                                        font.pixelSize: 12
+                                        color: grpHover.hovered ? Colors.primary : Colors.text
+                                    }
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "(" + groupNode.modelData.items.length + ")"
+                                        font.family: "Rubik"
+                                        font.pixelSize: 10
+                                        color: Colors.textMuted
+                                        opacity: 0.65
+                                    }
+                                }
+                            }
+
+                            // Tight leaf nodes with connector lines
+                            Column {
+                                visible: groupNode.isOpen
+                                width: groupNode.width
+                                spacing: 0
+
+                                Repeater {
+                                    model: groupNode.modelData.items
+                                    delegate: Item {
+                                        id: leafWrap
+                                        required property var modelData
+                                        required property int index
+                                        readonly property bool isLast: index === groupNode.modelData.items.length - 1
+                                        readonly property bool isMatch: view.activeModMatch(leafWrap.modelData)
+                                        readonly property bool isSel: view.selectedBindSig === leafWrap.modelData.sig
+                                        width: groupNode.width
+                                        height: 20
+
+                                        // Vertical trunk line
+                                        Rectangle {
+                                            x: 6
+                                            y: 0
+                                            width: 1
+                                            height: leafWrap.isLast ? (parent.height / 2) : parent.height
+                                            color: Colors.border
+                                        }
+
+                                        // Horizontal branch tick
+                                        Rectangle {
+                                            x: 6
+                                            y: parent.height / 2
+                                            width: 10
+                                            height: 1
+                                            color: (leafWrap.isMatch || leafWrap.isSel) ? Colors.primary : Colors.border
+                                        }
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 19
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: Math.min(parent.width - 19, leafContent.implicitWidth + 10)
+                                            height: 18
+                                            radius: 5
+                                            color: leafWrap.isSel
+                                                ? Qt.rgba(Colors.primary.r, Colors.primary.g, Colors.primary.b, 0.22)
+                                                : (rowHover.hovered ? Colors.surfaceAlt : "transparent")
+
+                                            HoverHandler { id: rowHover }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: view.selectBind(leafWrap.modelData)
+                                            }
+
+                                            Row {
+                                                id: leafContent
+                                                anchors.left: parent.left
+                                                anchors.leftMargin: 5
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 8
+
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: leafWrap.modelData.action
+                                                    font.family: "Rubik"
+                                                    font.weight: (leafWrap.isMatch || leafWrap.isSel) ? Font.Medium : Font.Normal
+                                                    font.pixelSize: 11
+                                                    color: (leafWrap.isMatch || leafWrap.isSel) ? Colors.text : Colors.textMuted
+                                                }
+
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: leafWrap.modelData.combo
+                                                    font.family: "Comic Mono"
+                                                    font.pixelSize: 10
+                                                    color: (leafWrap.isMatch || leafWrap.isSel) ? Colors.primary : Colors.secondary
+                                                    opacity: (leafWrap.isMatch || leafWrap.isSel) ? 1.0 : 0.8
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

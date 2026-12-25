@@ -18,6 +18,12 @@ run_as_user() {
   fi
 }
 
+# Only run for allowed users (prince or flaxenox).
+if [[ "$TARGET_USER" != "prince" && "$TARGET_USER" != "flaxenox" ]]; then
+  info "Fingerprint installer is only enabled for users 'prince' or 'flaxenox' (current: '$TARGET_USER') — skipping"
+  exit 0
+fi
+
 # Only run on machines with an ELAN7001 fingerprint sensor.
 if ! compgen -G "/sys/bus/acpi/devices/ELAN7001*" >/dev/null \
   && ! compgen -G "/sys/bus/spi/devices/spi-ELAN7001*" >/dev/null; then

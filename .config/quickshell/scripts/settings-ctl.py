@@ -27,6 +27,24 @@ LOOK_LUA = os.path.join(HYPR_DIR, "look.lua")
 INPUT_LUA = os.path.join(HYPR_DIR, "input.lua")
 MONITORS_LUA = os.path.join(HYPR_DIR, "monitors.lua")
 ENV_LUA = os.path.join(HYPR_DIR, "env.lua")
+AUTOLOCK_JSON = os.path.expanduser("~/.config/quickshell/autolock.json")
+
+AUTOLOCK_DEFAULTS = {
+    "lock_enabled": True,
+    "lock_timeout": 180,
+    "dpms_enabled": True,
+    "dpms_timeout": 210,
+    "suspend_enabled": True,
+    "suspend_timeout": 900,
+    "respect_inhibitors": True,
+}
+
+AUTOLOCK_BOOL_KEYS = {"lock_enabled", "dpms_enabled", "suspend_enabled", "respect_inhibitors"}
+AUTOLOCK_INT_BOUNDS = {
+    "lock_timeout": (15, 3600),
+    "dpms_timeout": (15, 3600),
+    "suspend_timeout": (60, 7200),
+}
 
 CATEGORIES = [
     {
@@ -455,7 +473,7 @@ def gsettings_dict():
     gtk_dirs = ["/usr/share/themes", os.path.expanduser("~/.themes"), os.path.expanduser("~/.local/share/themes")]
     cur_icon = gget("icon-theme") or "Adwaita"
     cur_gtk = gget("gtk-theme") or "Adwaita"
-    cur_cursor = gget("cursor-theme") or "BreezeX-Dark"
+    cur_cursor = gget("cursor-theme") or "BreezeX-Light"
     cursor_themes = sorted(set(scan_themes(icon_dirs, "cursors") + [cur_cursor]), key=str.lower)
     icon_themes = sorted(set(scan_themes(icon_dirs, "index.theme") + [cur_icon]), key=str.lower)
     gtk_themes = sorted(set(scan_themes(gtk_dirs) + [cur_gtk]), key=str.lower)
@@ -601,10 +619,55 @@ def system_info_dict():
     }
 
 
+def autolock_dict():
+    cfg = dict(AUTOLOCK_DEFAULTS)
+    if os.path.isfile(AUTOLOCK_JSON):
+        try:
+            with open(AUTOLOCK_JSON, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                for k in AUTOLOCK_BOOL_KEYS:
+                    if isinstance(raw.get(k), bool):
+                        cfg[k] = raw[k]
+                for k, (lo, hi) in AUTOLOCK_INT_BOUNDS.items():
+                    v = raw.get(k)
+                    if isinstance(v, (int, float)) and not isinstance(v, bool):
+                        cfg[k] = max(lo, min(hi, int(round(v))))
+        except (OSError, ValueError):
+            pass
+    return cfg
+
+
+def autolock_set(key, val_raw):
+    cfg = autolock_dict()
+    if key in AUTOLOCK_BOOL_KEYS:
+        val = str(val_raw).lower() in ("1", "true", "yes", "on")
+        cfg[key] = val
+    elif key in AUTOLOCK_INT_BOUNDS:
+        lo, hi = AUTOLOCK_INT_BOUNDS[key]
+        val = max(lo, min(hi, int(round(float(val_raw)))))
+        cfg[key] = val
+    else:
+        sys.exit(1)
+    try:
+        os.makedirs(os.path.dirname(AUTOLOCK_JSON), exist_ok=True)
+    except OSError:
+        pass
+    _write_text(AUTOLOCK_JSON, json.dumps(cfg, indent=2) + "\n")
+    subprocess.run(
+        ["quickshell", "ipc", "call", "lockscreen", "reloadAutoLock"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    print(json.dumps({"ok": True, "key": key, "value": val, "autolock": cfg}))
+
+
 def state_get():
     data = {
         "look": look_dict(),
         "input": input_dict(),
+        "autolock": autolock_dict(),
         "monitors": monitors_list(),
         "audio": audio_dict(),
         "brightness": brightness_dict(),
@@ -789,7 +852,7 @@ def monitor_set(name, scale_raw, transform_raw):
 
 def cursor_set(size_raw):
     size = max(12, min(64, int(round(float(size_raw)))))
-    theme = run_out(["gsettings", "get", "org.gnome.desktop.interface", "cursor-theme"]).strip().strip("'") or "BreezeX-Dark"
+    theme = run_out(["gsettings", "get", "org.gnome.desktop.interface", "cursor-theme"]).strip().strip("'") or "BreezeX-Light"
     subprocess.run(["hyprctl", "setcursor", theme, str(size)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     if os.path.isfile(ENV_LUA):
         try:
@@ -864,6 +927,8 @@ def main():
         look_set(sys.argv[2], sys.argv[3])
     elif cmd == "input-set" and len(sys.argv) >= 4:
         input_set(sys.argv[2], sys.argv[3])
+    elif cmd == "autolock-set" and len(sys.argv) >= 4:
+        autolock_set(sys.argv[2], sys.argv[3])
     elif cmd == "monitor-set" and len(sys.argv) >= 5:
         monitor_set(sys.argv[2], sys.argv[3], sys.argv[4])
     elif cmd == "cursor-set" and len(sys.argv) >= 3:

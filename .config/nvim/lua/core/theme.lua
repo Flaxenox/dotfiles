@@ -104,8 +104,8 @@ function M.apply()
   hi("NoiceConfirmBorder",      { fg = c.primary, bg = "NONE" })
 
   -- Cursor, selection & line numbers
-  hi("CursorLine",      { bg = blend(c.surface, c.background, 0.35) })
-  hi("CursorColumn",    { bg = blend(c.surface, c.background, 0.35) })
+  hi("CursorLine",      { bg = "NONE" })
+  hi("CursorColumn",    { bg = "NONE" })
   hi("LineNr",          { fg = linenr_fg, bg = "NONE" })
   hi("CursorLineNr",    { fg = c.primary, bg = "NONE", bold = true })
   hi("Visual",          { bg = blend(c.primary, c.background, 0.72) })

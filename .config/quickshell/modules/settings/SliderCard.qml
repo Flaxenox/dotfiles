@@ -54,6 +54,7 @@ Rectangle {
                 color: Colors.text
             }
             Text {
+                visible: slc.desc.length > 0
                 text: slc.desc
                 font.family: "Rubik"
                 font.pixelSize: 11

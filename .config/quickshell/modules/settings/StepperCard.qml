@@ -51,6 +51,7 @@ Rectangle {
             }
 
             Text {
+                visible: stc.desc.length > 0
                 width: parent.width
                 elide: Text.ElideRight
                 text: stc.desc

@@ -41,7 +41,7 @@ PanelWindow {
   signal requestLogout()
   readonly property bool open: panel.mode !== "closed"
   readonly property bool authOpen: panel.mode === "polkit" || panel.mode === "askpass" || panel.mode === "wifipass"
-  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "tailscale" || panel.mode === "clipboard" || panel.mode === "keybinds" || panel.mode === "settings" || panel.mode === "notifs" || panel.mode === "switcher" || panel.mode === "todo" || panel.authOpen
+  readonly property bool modalOpen: panel.mode === "wallpaper" || panel.mode === "theme" || panel.mode === "launcher" || panel.mode === "control" || panel.mode === "power" || panel.mode === "powerprofile" || panel.mode === "calendar" || panel.mode === "resources" || panel.mode === "tailscale" || panel.mode === "clipboard" || panel.mode === "emoji" || panel.mode === "terminal" || panel.mode === "agy" || panel.mode === "keybinds" || panel.mode === "settings" || panel.mode === "notifs" || panel.mode === "switcher" || panel.mode === "todo" || panel.authOpen
   readonly property bool nonBlockingOpen: panel.mode === "notification" || panel.mode === "mediaToast" || panel.mode === "launchToast" || panel.mode === "osd"
 
   property var currentNotif: null
@@ -529,6 +529,26 @@ PanelWindow {
   visible: true
   color: "transparent"
 
+  property bool terminalClosingHold: false
+  readonly property bool terminalSurfaceActive: panel.mode === "terminal" || panel.mode === "agy" || panel.terminalClosingHold
+
+  Timer {
+    id: terminalCloseTimer
+    interval: 320
+    repeat: false
+    onTriggered: panel.terminalClosingHold = false
+  }
+
+  BackgroundEffect.blurRegion: Region {
+    item: panel.terminalSurfaceActive ? card : emptyBlurMask
+  }
+
+  Item {
+    id: emptyBlurMask
+    width: 0
+    height: 0
+  }
+
   onModeChanged: {
     // Keep the hidden pill expanded across the close animation when the cursor
     // is still over its hover area, so the panel collapses back into the big
@@ -536,6 +556,10 @@ PanelWindow {
     if (panel.mode === "closed") {
       // Seed from last known hover state while cursorCheckProc confirms the
       // live cursor position within a few ms (no z:10 overlay needed on card).
+      if (panel.lastMode === "terminal" || panel.lastMode === "agy") {
+        panel.terminalClosingHold = true
+        terminalCloseTimer.restart()
+      }
       panel.pillCloseHover = panel.pillZoneHovered
       panel.pillClosingHold = true
       pillRevealTimer.restart()
@@ -544,6 +568,8 @@ PanelWindow {
       if (!cursorCheckProc.running)
         cursorCheckProc.running = true
     } else {
+      terminalCloseTimer.stop()
+      panel.terminalClosingHold = false
       if (panel.lastMode === "closed") {
         panel.openedFromHover = panel.pillHovered || panel.pillCloseHover
         panel.pillZoneHovered = panel.openedFromHover
@@ -650,6 +676,30 @@ PanelWindow {
       wallView.cancelPreview()
       resetTimer.stop()
       Qt.callLater(() => clipboardView.focusDefault())
+    } else if (panel.mode === "emoji") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => emojiView.focusDefault())
+    } else if (panel.mode === "terminal") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => terminalView.focusDefault())
+    } else if (panel.mode === "agy") {
+      notifExpireTimer.stop()
+      mediaToastTimer.stop()
+      launchToastTimer.stop()
+      osdTimer.stop()
+      wallView.cancelPreview()
+      resetTimer.stop()
+      Qt.callLater(() => agyView.focusDefault())
     } else if (panel.mode === "keybinds") {
       notifExpireTimer.stop()
       mediaToastTimer.stop()
@@ -880,6 +930,8 @@ PanelWindow {
       tailscaleView.reset()
       if (panel.mode !== "clipboard")
       clipboardView.reset()
+      if (panel.mode !== "emoji")
+      emojiView.reset()
       if (panel.mode !== "keybinds")
       keybindsView.reset()
       if (panel.mode !== "settings")
@@ -1512,6 +1564,60 @@ PanelWindow {
   }
 
   IpcHandler {
+    target: "emoji"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "emoji" ? "closed" : "emoji")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "emoji"
+    }
+    function close(): void {
+      if (panel.mode === "emoji")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
+    target: "terminal"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "terminal" ? "closed" : "terminal")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "terminal"
+    }
+    function close(): void {
+      if (panel.mode === "terminal")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
+    target: "agy"
+    function toggle(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = (panel.mode === "agy" ? "closed" : "agy")
+    }
+    function open(): void {
+      if (panel.authOpen)
+      return
+      panel.mode = "agy"
+    }
+    function close(): void {
+      if (panel.mode === "agy")
+      panel.mode = "closed"
+    }
+  }
+
+  IpcHandler {
     target: "tailscale"
     function toggle(): void {
       if (panel.authOpen)
@@ -1733,7 +1839,10 @@ PanelWindow {
     radius: panel.targetPillRadius
     opacity: 0
     clip: true
-    color: "#1e2019"
+    color: panel.terminalSurfaceActive
+      ? Qt.rgba(Colors.background.r, Colors.background.g, Colors.background.b, 0.35)
+      : "#1e2019"
+    Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.InOutCubic } }
     border.color: {
       if (panel.authOpen && polkitView.authError)
       return "#f38ba8"
@@ -1874,6 +1983,42 @@ PanelWindow {
           clipboardView.opacity: 1
           clipboardView.scale: 1.0
           clipboardSlide.y: 0
+        }
+      },
+      State {
+        name: "emoji"
+        PropertyChanges {
+          card.width: emojiView.cardW
+          card.height: emojiView.cardH
+          card.radius: 24
+          card.opacity: 1
+          emojiView.opacity: 1
+          emojiView.scale: 1.0
+          emojiSlide.y: 0
+        }
+      },
+      State {
+        name: "terminal"
+        PropertyChanges {
+          card.width: terminalView.cardW
+          card.height: terminalView.cardH
+          card.radius: 24
+          card.opacity: 1
+          terminalView.opacity: 1
+          terminalView.scale: 1.0
+          terminalSlide.y: 0
+        }
+      },
+      State {
+        name: "agy"
+        PropertyChanges {
+          card.width: agyView.cardW
+          card.height: agyView.cardH
+          card.radius: 24
+          card.opacity: 1
+          agyView.opacity: 1
+          agyView.scale: 1.0
+          agySlide.y: 0
         }
       },
       State {
@@ -2273,19 +2418,19 @@ PanelWindow {
               PauseAnimation { duration: 55 }
               ParallelAnimation {
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, emojiView, terminalView, agyView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "opacity"
                   duration: 230
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+                  targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, emojiView, terminalView, agyView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
                   property: "scale"
                   duration: 290
                   easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
-                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+                  targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, emojiSlide, terminalSlide, agySlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
                   property: "y"
                   duration: 290
                   easing.type: Easing.OutCubic
@@ -2303,19 +2448,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, emojiView, terminalView, agyView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 70
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, emojiView, terminalView, agyView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 90
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, emojiSlide, terminalSlide, agySlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 90
               easing.type: Easing.OutCubic
@@ -2350,19 +2495,19 @@ PanelWindow {
           ScriptAction { script: card.morphing = true }
           ParallelAnimation {
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, emojiView, terminalView, agyView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "opacity"
               duration: 180
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
+              targets: [wallView, themeView, launcherView, controlView, powerView, powerProfileView, calendarView, resourceView, tailscaleView, clipboardView, emojiView, terminalView, agyView, keybindsView, settingsView, notifsPanelView, switcherView, todoView, polkitView, notifView, mediaToastView, launchToastView, osdView]
               property: "scale"
               duration: 240
               easing.type: Easing.OutCubic
             }
             NumberAnimation {
-              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
+              targets: [wallSlide, themeSlide, launchSlide, controlSlide, powerSlide, powerProfileSlide, calendarSlide, resourceSlide, tailscaleSlide, clipboardSlide, emojiSlide, terminalSlide, agySlide, keybindsSlide, settingsSlide, notifsSlide, switcherSlide, todoSlide, polkitSlide, notifSlide, mediaToastSlide, launchToastSlide, osdSlide]
               property: "y"
               duration: 240
               easing.type: Easing.OutCubic
@@ -2565,6 +2710,48 @@ PanelWindow {
       visible: opacity > 0
       scale: 0.94
       transform: Translate { id: clipboardSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+    }
+
+    EmojiView {
+      id: emojiView
+      active: panel.mode === "emoji"
+      width: emojiView.cardW
+      height: emojiView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: emojiSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+    }
+
+    TerminalView {
+      id: terminalView
+      active: panel.mode === "terminal"
+      width: terminalView.cardW
+      height: terminalView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: terminalSlide; y: 10 }
+      onRequestClose: panel.mode = "closed"
+    }
+
+    AgyView {
+      id: agyView
+      active: panel.mode === "agy"
+      width: agyView.cardW
+      height: agyView.cardH
+      anchors.top: parent.top
+      anchors.horizontalCenter: parent.horizontalCenter
+      opacity: 0
+      visible: opacity > 0
+      scale: 0.94
+      transform: Translate { id: agySlide; y: 10 }
       onRequestClose: panel.mode = "closed"
     }
 

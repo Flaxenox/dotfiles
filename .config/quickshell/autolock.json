@@ -1,0 +1,9 @@
+{
+  "lock_enabled": true,
+  "lock_timeout": 180,
+  "dpms_enabled": true,
+  "dpms_timeout": 210,
+  "suspend_enabled": true,
+  "suspend_timeout": 300,
+  "respect_inhibitors": true
+}

@@ -47,6 +47,7 @@ Rectangle {
                     color: Colors.text
                 }
                 Text {
+                    visible: chc.desc.length > 0
                     text: chc.desc
                     font.family: "Rubik"
                     font.pixelSize: 11

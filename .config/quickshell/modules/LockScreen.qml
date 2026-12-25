@@ -15,6 +15,14 @@ PanelWindow {
     signal locking()
 
     property bool externalLocked: false
+    property bool caffeineEnabled: false
+    property bool autoLockEnabled: true
+    property int autoLockTimeout: 180
+    property bool autoDpmsEnabled: true
+    property int autoDpmsTimeout: 210
+    property bool autoSuspendEnabled: true
+    property int autoSuspendTimeout: 900
+    property bool respectInhibitors: true
     property bool capturing: false
     property bool scReady: false
     property bool useWallpaperGlass: false
@@ -165,24 +173,45 @@ PanelWindow {
     property bool fpActive: false
     property bool fpAborted: false
     property string fpErr: ""
-    readonly property string userName: Quickshell.env("USER") ?? ""
+    property double fpStartMs: 0
+    property int fpFastFails: 0
+    readonly property string userName: Quickshell.env("USER") || Quickshell.env("LOGNAME") || ""
+
+    function handleFpLine(line: string): void {
+        lockPanel.fpErr += line + "\n"
+        if (line.includes("Fingerprint didn't match") && !lockPanel.fpAborted && lockPanel.locked && !lockPanel.authenticating && !lockPanel.unlocking) {
+            lockPanel.authError = true
+            shakeAnim.start()
+        }
+    }
 
     function startFingerprint(): void {
         if (!lockPanel.locked || lockPanel.authenticating || lockPanel.unlocking || lockPanel.fpActive || lockPanel.userName.length === 0)
             return
+        fpRetryTimer.stop()
         lockPanel.fpAborted = false
         lockPanel.fpErr = ""
+        lockPanel.fpStartMs = Date.now()
         lockPanel.fpActive = true
         fpProc.running = false
         fpProc.running = true
     }
 
     function stopFingerprint(): void {
+        fpRetryTimer.stop()
         lockPanel.fpAborted = true
+        lockPanel.fpFastFails = 0
         if (lockPanel.fpActive || fpProc.running) {
             lockPanel.fpActive = false
             fpProc.running = false
         }
+    }
+
+    Timer {
+        id: fpRetryTimer
+        interval: 250
+        repeat: false
+        onTriggered: lockPanel.startFingerprint()
     }
 
     function submitPassword(): void {
@@ -230,21 +259,68 @@ PanelWindow {
         }
     }
 
+    readonly property string autoLockConfigPath: (Quickshell.env("HOME") ?? "") + "/.config/quickshell/autolock.json"
+
+    function applyAutoLockText(raw: string): void {
+        if (!raw || raw.trim().length === 0)
+            return
+        try {
+            const cfg = JSON.parse(raw)
+            if (!cfg || typeof cfg !== "object")
+                return
+            if (typeof cfg.lock_enabled === "boolean")
+                lockPanel.autoLockEnabled = cfg.lock_enabled
+            if (typeof cfg.lock_timeout === "number" && cfg.lock_timeout >= 15)
+                lockPanel.autoLockTimeout = Math.round(cfg.lock_timeout)
+            if (typeof cfg.dpms_enabled === "boolean")
+                lockPanel.autoDpmsEnabled = cfg.dpms_enabled
+            if (typeof cfg.dpms_timeout === "number" && cfg.dpms_timeout >= 15)
+                lockPanel.autoDpmsTimeout = Math.round(cfg.dpms_timeout)
+            if (typeof cfg.suspend_enabled === "boolean")
+                lockPanel.autoSuspendEnabled = cfg.suspend_enabled
+            if (typeof cfg.suspend_timeout === "number" && cfg.suspend_timeout >= 60)
+                lockPanel.autoSuspendTimeout = Math.round(cfg.suspend_timeout)
+            if (typeof cfg.respect_inhibitors === "boolean")
+                lockPanel.respectInhibitors = cfg.respect_inhibitors
+        } catch (e) {}
+    }
+
+    FileView {
+        id: autoLockFile
+        path: lockPanel.autoLockConfigPath
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: lockPanel.applyAutoLockText(text() ?? "")
+    }
+
+    Component.onCompleted: lockPanel.applyAutoLockText(autoLockFile.text() ?? "")
+
+    function setDpms(on: bool): void {
+        const proc = on ? dpmsOnProc : dpmsOffProc
+        proc.running = false
+        proc.running = true
+    }
+
     IpcHandler {
         target: "lockscreen"
         function lock(): void {
             lockPanel.lock()
         }
+        function reloadAutoLock(): void {
+            autoLockFile.reload()
+        }
     }
 
     Process {
         id: dpmsOffProc
-        command: ["hyprctl", "dispatch", "dpms", "off"]
+        command: ["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"disable\" })"]
     }
 
     Process {
         id: dpmsOnProc
-        command: ["hyprctl", "dispatch", "dpms", "on"]
+        command: ["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"enable\" })"]
     }
 
     Process {
@@ -254,35 +330,45 @@ PanelWindow {
 
     Timer {
         id: suspendDelayTimer
-        interval: 250
+        interval: 300
         repeat: false
-        onTriggered: suspendProc.running = true
+        onTriggered: {
+            suspendProc.running = false
+            suspendProc.running = true
+        }
     }
 
     IdleMonitor {
-        timeout: 180
-        respectInhibitors: true
+        id: lockIdle
+        enabled: !lockPanel.externalLocked && !lockPanel.caffeineEnabled && lockPanel.autoLockEnabled && lockPanel.autoLockTimeout > 0
+        timeout: lockPanel.autoLockTimeout
+        respectInhibitors: lockPanel.respectInhibitors
         onIsIdleChanged: {
-            if (isIdle && !lockPanel.locked && !lockPanel.externalLocked)
+            if (lockIdle.enabled && isIdle && !lockPanel.locked && !lockPanel.externalLocked)
                 lockPanel.lock()
         }
     }
 
     IdleMonitor {
-        timeout: 210
-        respectInhibitors: true
+        id: dpmsIdle
+        enabled: !lockPanel.externalLocked && !lockPanel.caffeineEnabled && lockPanel.autoDpmsEnabled && lockPanel.autoDpmsTimeout > 0
+        timeout: lockPanel.autoDpmsTimeout
+        respectInhibitors: lockPanel.respectInhibitors
         onIsIdleChanged: {
-            if (isIdle)
-                dpmsOffProc.running = true
-            else
-                dpmsOnProc.running = true
+            if (!dpmsIdle.enabled)
+                return
+            lockPanel.setDpms(!isIdle)
         }
     }
 
     IdleMonitor {
-        timeout: 900
-        respectInhibitors: true
+        id: suspendIdle
+        enabled: !lockPanel.externalLocked && !lockPanel.caffeineEnabled && lockPanel.autoSuspendEnabled && lockPanel.autoSuspendTimeout > 0
+        timeout: lockPanel.autoSuspendTimeout
+        respectInhibitors: lockPanel.respectInhibitors
         onIsIdleChanged: {
+            if (!suspendIdle.enabled)
+                return
             if (isIdle) {
                 if (!lockPanel.locked && !lockPanel.externalLocked)
                     lockPanel.lock()
@@ -301,20 +387,18 @@ PanelWindow {
             "--user", lockPanel.userName,
             "--confirm-hardware-write"
         ]
+        stdout: SplitParser {
+            onRead: (line) => lockPanel.handleFpLine(line)
+        }
         stderr: SplitParser {
-            onRead: (line) => {
-                lockPanel.fpErr += line + "\n"
-                if (line.includes("Fingerprint didn't match") && !lockPanel.fpAborted && lockPanel.locked && !lockPanel.authenticating && !lockPanel.unlocking) {
-                    lockPanel.authError = true
-                    shakeAnim.start()
-                }
-            }
+            onRead: (line) => lockPanel.handleFpLine(line)
         }
         onExited: (exitCode) => {
             lockPanel.fpActive = false
             if (lockPanel.fpAborted || !lockPanel.locked || lockPanel.unlocking)
                 return
             if (exitCode === 0) {
+                lockPanel.fpFastFails = 0
                 lockPanel.unlocking = true
                 enterAnim.stop()
                 batteryInAnim.stop()
@@ -322,10 +406,36 @@ PanelWindow {
                 unlockAnim.restart()
             } else {
                 const err = (lockPanel.fpErr || "").toLowerCase()
-                if (!err.includes("password is required") && !err.includes("not found") && !err.includes("no such file") && !err.includes("no enrolled templates")) {
+                const isPermanent = err.includes("password is required")
+                    || err.includes("no enrolled templates")
+                    || err.includes("command not found")
+                    || (err.includes("elan7001-cli") && (err.includes("not found") || err.includes("no such file")))
+                if (isPermanent)
+                    return
+                const elapsed = Date.now() - lockPanel.fpStartMs
+                const isMismatch = err.includes("fingerprint didn't match")
+                const isTimeout = !isMismatch && (err.includes("timed out") || err.includes("timeout") || err.includes("no finger") || elapsed >= 12000)
+                if (isTimeout) {
+                    lockPanel.fpFastFails = 0
                     if (!lockPanel.authenticating) {
+                        fpRetryTimer.interval = 250
+                        fpRetryTimer.restart()
+                    }
+                    return
+                }
+                if (elapsed < 1000)
+                    lockPanel.fpFastFails++
+                else
+                    lockPanel.fpFastFails = 0
+                if (!lockPanel.authenticating) {
+                    if (!isMismatch && lockPanel.fpFastFails === 0) {
                         lockPanel.authError = true
                         shakeAnim.start()
+                    }
+                    const backoffs = [600, 1200, 2000, 3000, 5000]
+                    if (lockPanel.fpFastFails <= backoffs.length) {
+                        fpRetryTimer.interval = lockPanel.fpFastFails > 0 ? backoffs[lockPanel.fpFastFails - 1] : 500
+                        fpRetryTimer.restart()
                     }
                 }
             }
@@ -358,6 +468,7 @@ PanelWindow {
                 lockPanel.authError = true
                 shakeAnim.start()
                 Qt.callLater(() => passwordInput.forceActiveFocus())
+                lockPanel.startFingerprint()
             }
         }
 
@@ -368,6 +479,7 @@ PanelWindow {
             lockPanel.authError = true
             shakeAnim.start()
             Qt.callLater(() => passwordInput.forceActiveFocus())
+            lockPanel.startFingerprint()
         }
     }
 

@@ -57,6 +57,7 @@ Rectangle {
             }
 
             Text {
+                visible: tc.desc.length > 0
                 width: parent.width
                 elide: Text.ElideRight
                 text: tc.desc

@@ -38,24 +38,45 @@ Item {
     property bool fpActive: false
     property bool fpAborted: false
     property string fpErr: ""
-    readonly property string userName: Quickshell.env("USER") ?? ""
+    property double fpStartMs: 0
+    property int fpFastFails: 0
+    readonly property string userName: Quickshell.env("USER") || Quickshell.env("LOGNAME") || ""
+
+    function handleFpLine(line: string): void {
+        root.fpErr += line + "\n"
+        if (line.includes("Fingerprint didn't match") && !root.fpAborted && sessionLock.locked && !root.authenticating && !root.unlocking) {
+            root.authError = true
+            root.shakeTick++
+        }
+    }
 
     function startFingerprint(): void {
         if (!sessionLock.locked || root.authenticating || root.unlocking || root.fpActive || root.userName.length === 0)
             return
+        fpRetryTimer.stop()
         root.fpAborted = false
         root.fpErr = ""
+        root.fpStartMs = Date.now()
         root.fpActive = true
         fpProc.running = false
         fpProc.running = true
     }
 
     function stopFingerprint(): void {
+        fpRetryTimer.stop()
         root.fpAborted = true
+        root.fpFastFails = 0
         if (root.fpActive || fpProc.running) {
             root.fpActive = false
             fpProc.running = false
         }
+    }
+
+    Timer {
+        id: fpRetryTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.startFingerprint()
     }
 
     Component.onCompleted: {
@@ -110,29 +131,53 @@ Item {
             "--user", root.userName,
             "--confirm-hardware-write"
         ]
+        stdout: SplitParser {
+            onRead: (line) => root.handleFpLine(line)
+        }
         stderr: SplitParser {
-            onRead: (line) => {
-                root.fpErr += line + "\n"
-                if (line.includes("Fingerprint didn't match") && !root.fpAborted && sessionLock.locked && !root.authenticating && !root.unlocking) {
-                    root.authError = true
-                    root.shakeTick++
-                }
-            }
+            onRead: (line) => root.handleFpLine(line)
         }
         onExited: (exitCode) => {
             root.fpActive = false
             if (root.fpAborted || !sessionLock.locked || root.unlocking)
                 return
             if (exitCode === 0) {
+                root.fpFastFails = 0
                 root.desktopReady = true
                 root.unlocking = true
             } else {
                 const err = (root.fpErr || "").toLowerCase()
-                // Ignore cleanly if sudoers rule / binary / template isn't set up on this host
-                if (!err.includes("password is required") && !err.includes("not found") && !err.includes("no such file") && !err.includes("no enrolled templates")) {
+                // Ignore cleanly only if sudoers rule / binary / template isn't set up on this host
+                const isPermanent = err.includes("password is required")
+                    || err.includes("no enrolled templates")
+                    || err.includes("command not found")
+                    || (err.includes("elan7001-cli") && (err.includes("not found") || err.includes("no such file")))
+                if (isPermanent)
+                    return
+                const elapsed = Date.now() - root.fpStartMs
+                const isMismatch = err.includes("fingerprint didn't match")
+                const isTimeout = !isMismatch && (err.includes("timed out") || err.includes("timeout") || err.includes("no finger") || elapsed >= 12000)
+                if (isTimeout) {
+                    root.fpFastFails = 0
                     if (!root.authenticating) {
+                        fpRetryTimer.interval = 250
+                        fpRetryTimer.restart()
+                    }
+                    return
+                }
+                if (elapsed < 1000)
+                    root.fpFastFails++
+                else
+                    root.fpFastFails = 0
+                if (!root.authenticating) {
+                    if (!isMismatch && root.fpFastFails === 0) {
                         root.authError = true
                         root.shakeTick++
+                    }
+                    const backoffs = [600, 1200, 2000, 3000, 5000]
+                    if (root.fpFastFails <= backoffs.length) {
+                        fpRetryTimer.interval = root.fpFastFails > 0 ? backoffs[root.fpFastFails - 1] : 500
+                        fpRetryTimer.restart()
                     }
                 }
             }
@@ -163,6 +208,7 @@ Item {
                 root.passwordText = ""
                 root.authError = true
                 root.shakeTick++
+                root.startFingerprint()
             }
         }
 
@@ -172,6 +218,7 @@ Item {
             root.passwordText = ""
             root.authError = true
             root.shakeTick++
+            root.startFingerprint()
         }
     }
 

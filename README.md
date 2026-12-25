@@ -17,7 +17,7 @@ My Arch Linux desktop setup — Hyprland (Lua config) with a custom Quickshell s
 - **Hyprland** (`.config/hypr`) — modular Lua config (autostart, colors, env, input, keybinds, look, monitors, rules)
 - **Terminal & editor** — Kitty (with high-contrast Matugen ANSI colors), Starship prompt, Bash, Fastfetch, Neovim (`lazy.nvim`), VSCodium (with Matugen theme, settings, and extensions)
 - **Browser** — Brave Origin sanitized `Preferences` and backed-up `Extensions/` (`Stylus`, `MYNT: Material You New Tab`) — no cookies, history, logins, or sync data
-- **Assets** — `BreezeX-Dark` cursor theme and a small folder of wallpapers in `wallpapers/`
+- **Assets** — `BreezeX-Light` cursor theme and a small folder of wallpapers in `wallpapers/`
 
 ## Keybinds
 
@@ -67,7 +67,7 @@ The installer runs through the scripts in `installscripts/` in order:
 1. Installs `paru` if it isn't already there
 2. Installs official packages (`packages/pacman.txt`), AUR packages (`packages/paru.txt`), and Flatpaks (`packages/flatpak.txt`)
 3. Symlinks dotfiles into `~`, generates `.config/hypr/xdph.conf`, and sets script permissions
-4. Enables system/user services, initializes the wallpaper & Matugen cache, copies `BreezeX-Dark` to `/usr/share/icons`, and applies Flatpak theme overrides
+4. Enables system/user services, initializes the wallpaper & Matugen cache, copies `BreezeX-Light` to `/usr/share/icons`, and applies Flatpak theme overrides
 5. Optionally sets up Tailscale (supports `--qr` or `TAILSCALE_AUTHKEY` for TTY logins)
 6. Installs a silent `hyprland.service` on `tty1` using `start-hyprland -- --locked-cmd "quickshell -n"` (no `greetd` needed)
 
@@ -79,7 +79,7 @@ The installer runs through the scripts in `installscripts/` in order:
 .
 ├── .config/          # hypr, quickshell, kitty, nvim, matugen, gtk, fastfetch, starship, VSCodium
 ├── .vscode-oss/      # backed-up VSCodium extensions + generated matugen theme
-├── BreezeX-Dark/     # cursor theme copied to /usr/share/icons
+├── BreezeX-Light/    # cursor theme copied to /usr/share/icons
 ├── installscripts/   # modular steps run by install.sh
 ├── packages/         # pacman.txt, paru.txt, flatpak.txt
 ├── wallpapers/       # wallpaper collection used by the picker

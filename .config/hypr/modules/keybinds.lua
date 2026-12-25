@@ -8,11 +8,13 @@ hl.bind(mainMod .. " + W", hl.dsp.window.close())
 hl.bind(mainMod .. " + M",
   hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
+hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }))
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))
 hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd("$HOME/.config/quickshell/scripts/open-browser.sh"))
 hl.bind(mainMod .. " + ALT + SHIFT + B", hl.dsp.exec_cmd("$HOME/.config/quickshell/scripts/open-browser.sh --private"))
 hl.bind(mainMod .. " + CTRL + SHIFT + A", hl.dsp.exec_cmd("kitty -e agy"))
+hl.bind(mainMod .. " + CTRL + A", hl.dsp.exec_cmd("quickshell ipc call agy toggle"))
 hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("codium"))
 hl.bind(mainMod .. " + CTRL + W", hl.dsp.exec_cmd("quickshell ipc call wallpaper toggle"))
 hl.bind(mainMod .. " + CTRL + T", hl.dsp.exec_cmd("quickshell ipc call theme toggle"))
@@ -21,6 +23,8 @@ hl.bind(mainMod .. " + CTRL + P", hl.dsp.exec_cmd("quickshell ipc call powerprof
 hl.bind(mainMod .. " + CTRL + R", hl.dsp.exec_cmd("quickshell ipc call resources toggle"))
 hl.bind(mainMod .. " + CTRL + I", hl.dsp.exec_cmd("quickshell ipc call tailscale toggle"))
 hl.bind(mainMod .. " + CTRL + V", hl.dsp.exec_cmd("quickshell ipc call clipboard toggle"))
+hl.bind(mainMod .. " + CTRL + E", hl.dsp.exec_cmd("quickshell ipc call emoji toggle"))
+hl.bind(mainMod .. " + CTRL + RETURN", hl.dsp.exec_cmd("quickshell ipc call terminal toggle"))
 hl.bind(mainMod .. " + CTRL + K", hl.dsp.exec_cmd("quickshell ipc call keybinds toggle"))
 hl.bind(mainMod .. " + CTRL + S", hl.dsp.exec_cmd("quickshell ipc call settings toggle"))
 hl.bind(mainMod .. " + CTRL + N", hl.dsp.exec_cmd("quickshell ipc call notifications toggle"))
@@ -70,7 +74,24 @@ hl.bind(mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:mag
 -- Scroll through workspaces & Mouse move/resize
 hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(mainMod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
-hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
+local motionBlurDrag = false
+local function stopDragMotionBlur()
+  if motionBlurDrag then
+    motionBlurDrag = false
+    hl.config({ ["decoration.motion_blur.enabled"] = false })
+  end
+end
+
+hl.bind(mainMod .. " + mouse:272", function()
+  local win = hl.get_active_window()
+  if win ~= nil then
+    motionBlurDrag = true
+    hl.config({ ["decoration.motion_blur.enabled"] = true })
+  end
+  hl.dispatch(hl.dsp.window.drag())
+end, { mouse = true })
+hl.bind(mainMod .. " + mouse:272", stopDragMotionBlur, { release = true, non_consuming = true })
+hl.bind("mouse:272", stopDragMotionBlur, { release = true, non_consuming = true })
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
 -- Volume & Brightness

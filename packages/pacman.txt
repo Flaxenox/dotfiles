@@ -6,6 +6,10 @@ mesa
 vpl-gpu-rt
 vulkan-intel
 hyprland
+noto-fonts
+noto-fonts-emoji
+noto-font-cjk
+ttf-liberation
 kitty
 git
 zoxide

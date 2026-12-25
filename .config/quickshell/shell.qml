@@ -45,6 +45,7 @@ ShellRoot {
     id: lockScreen
     visible: bootLock.desktopReady
     externalLocked: bootLock.active
+    caffeineEnabled: overlay.caffeineEnabled
     onLocking: overlay.mode = "closed"
   }
   LazyLoader {
