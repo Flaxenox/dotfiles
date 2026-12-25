@@ -231,22 +231,27 @@ paru() {
 
 
 # Notify when a command finishes (suppressed automatically by Quickshell when the terminal is focused)
+_QS_AT_PROMPT=0
 _QS_IN_CMD=0
 _QS_CMD_START=0
 _QS_CMD_NAME=""
 _qs_preexec() {
     [[ -n "${COMP_LINE:-}" ]] && return
+    (( _QS_AT_PROMPT )) || return
     case "${BASH_COMMAND:-}" in
-        _qs_cmd_notify*|_qs_load_matugen*|starship_precmd*|__zoxide_hook*) return ;;
+        _qs_cmd_notify*|_qs_prompt_done*|_qs_load_matugen*|starship_precmd*|__zoxide_hook*) return ;;
     esac
-    if (( ! _QS_IN_CMD )); then
-        _QS_IN_CMD=1
-        _QS_CMD_START=$SECONDS
-        _QS_CMD_NAME="${BASH_COMMAND}"
-    fi
+    _QS_AT_PROMPT=0
+    _QS_IN_CMD=1
+    _QS_CMD_START=$SECONDS
+    local h
+    h="$(HISTTIMEFORMAT='' builtin history 1 2>/dev/null)"
+    h="$(printf '%s' "$h" | sed -E 's/^[[:space:]]*[0-9]+\*?[[:space:]]+//')"
+    _QS_CMD_NAME="${h:-$BASH_COMMAND}"
 }
 _qs_cmd_notify() {
     local rc=$?
+    _QS_AT_PROMPT=0
     if (( _QS_IN_CMD )); then
         _QS_IN_CMD=0
         local elapsed=$(( SECONDS - _QS_CMD_START ))
@@ -284,7 +289,12 @@ _qs_cmd_notify() {
     fi
     return "$rc"
 }
-PROMPT_COMMAND="_qs_cmd_notify${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+_qs_prompt_done() {
+    _QS_AT_PROMPT=1
+    _QS_IN_CMD=0
+    _QS_CMD_NAME=""
+}
+PROMPT_COMMAND="_qs_cmd_notify${PROMPT_COMMAND:+;$PROMPT_COMMAND};_qs_prompt_done"
 trap '_qs_preexec' DEBUG
 
 # Added by Antigravity CLI installer

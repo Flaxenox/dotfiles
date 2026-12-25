@@ -194,7 +194,7 @@ def make_rcfile():
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(
             'if [ -r "$HOME/.bashrc" ]; then source "$HOME/.bashrc"; fi\n'
-            'PROMPT_COMMAND="_qs_cmd_notify;_qs_load_matugen"\n'
+            'PROMPT_COMMAND="_qs_cmd_notify;_qs_load_matugen;_qs_prompt_done"\n'
             'PS1=""\n'
             'PS2=""\n'
             'stty -echo 2>/dev/null || true\n'
