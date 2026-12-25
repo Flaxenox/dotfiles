@@ -194,7 +194,7 @@ def make_rcfile():
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(
             'if [ -r "$HOME/.bashrc" ]; then source "$HOME/.bashrc"; fi\n'
-            'PROMPT_COMMAND="_qs_load_matugen"\n'
+            'PROMPT_COMMAND="_qs_cmd_notify;_qs_load_matugen"\n'
             'PS1=""\n'
             'PS2=""\n'
             'stty -echo 2>/dev/null || true\n'
@@ -219,6 +219,7 @@ def spawn_shell(rcfile: str):
         env = os.environ.copy()
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
+        env["QS_BUILTIN_TERM"] = "1"
         env.pop("STARSHIP_SHELL", None)
         home = env.get("HOME") or "/"
         try:

@@ -230,5 +230,62 @@ paru() {
 }
 
 
+# Notify when a command finishes (suppressed automatically by Quickshell when the terminal is focused)
+_QS_IN_CMD=0
+_QS_CMD_START=0
+_QS_CMD_NAME=""
+_qs_preexec() {
+    [[ -n "${COMP_LINE:-}" ]] && return
+    case "${BASH_COMMAND:-}" in
+        _qs_cmd_notify*|_qs_load_matugen*|starship_precmd*|__zoxide_hook*) return ;;
+    esac
+    if (( ! _QS_IN_CMD )); then
+        _QS_IN_CMD=1
+        _QS_CMD_START=$SECONDS
+        _QS_CMD_NAME="${BASH_COMMAND}"
+    fi
+}
+_qs_cmd_notify() {
+    local rc=$?
+    if (( _QS_IN_CMD )); then
+        _QS_IN_CMD=0
+        local elapsed=$(( SECONDS - _QS_CMD_START ))
+        local cmd="$_QS_CMD_NAME"
+        _QS_CMD_NAME=""
+        if (( elapsed >= 3 )) && [[ -n "$cmd" ]] && command -v notify-send >/dev/null 2>&1; then
+            case "$cmd" in
+                clear|c|fastfetch|exit|logout) ;;
+                *)
+                    local short_cmd="${cmd:0:64}"
+                    local title="Command finished (${elapsed}s)"
+                    local urgency="normal"
+                    if (( rc != 0 )); then
+                        title="Command failed — exit ${rc} (${elapsed}s)"
+                    fi
+                    if [[ -n "${QS_BUILTIN_TERM:-}" ]]; then
+                        notify-send -u "$urgency" -a "Terminal" \
+                            -h "string:desktop-entry:qs-terminal" \
+                            -h "int:qs-builtin-term:1" \
+                            "$title" "$short_cmd" >/dev/null 2>&1 &
+                    elif [[ -n "${KITTY_PID:-}" ]]; then
+                        notify-send -u "$urgency" -a "Kitty" \
+                            -h "string:desktop-entry:kitty" \
+                            -h "int:sender-pid:${KITTY_PID}" \
+                            "$title" "$short_cmd" >/dev/null 2>&1 &
+                    else
+                        notify-send -u "$urgency" -a "Terminal" \
+                            -h "string:desktop-entry:terminal" \
+                            -h "int:sender-pid:$$" \
+                            "$title" "$short_cmd" >/dev/null 2>&1 &
+                    fi
+                    ;;
+            esac
+        fi
+    fi
+    return "$rc"
+}
+PROMPT_COMMAND="_qs_cmd_notify${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+trap '_qs_preexec' DEBUG
+
 # Added by Antigravity CLI installer
 export PATH="/home/flaxenox/.local/bin:$PATH"

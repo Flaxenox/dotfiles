@@ -801,6 +801,107 @@ PanelWindow {
     notifExpireTimer.restart()
   }
 
+  property double lastNotifPingMs: 0
+  readonly property string notifPingSound: "/usr/share/sounds/freedesktop/stereo/message.oga"
+
+  function isNotificationFromFocusedWindow(notif, entry): bool {
+    const hints = notif?.hints ?? ({})
+    // Built-in Quickshell terminal pill focus check
+    const isBuiltinTerm = (String(entry.desktopEntry ?? "").toLowerCase() === "qs-terminal")
+      || Number(hints["qs-builtin-term"] ?? 0) === 1
+    if (isBuiltinTerm)
+      return panel.mode === "terminal"
+
+    const top = Hyprland.activeToplevel
+    if (!top)
+      return false
+    const ipc = top.lastIpcObject ?? ({})
+
+    // 1. Exact PID match when provided (authoritative so two windows of the
+    //    same app — e.g. two Kitty instances — don't suppress each other)
+    const winPid = Number(ipc["pid"] ?? 0)
+    const senderPid = Number(entry.senderPid ?? 0)
+    if (winPid > 0 && senderPid > 0)
+      return senderPid === winPid
+
+    // 2. Normalized class / desktop-entry / app-name match
+    const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
+    const ignored = new Set(["notifysend", "system", "notification", "test", "shell", "quickshell"])
+    const winNorms = [
+      String(ipc["class"] ?? ""),
+      String(ipc["initialClass"] ?? ""),
+      String(top.wayland?.appId ?? "")
+    ].map(norm).filter(s => s.length >= 3)
+    if (winNorms.length === 0)
+      return false
+
+    const de = String(entry.desktopEntry ?? "")
+    const appNorms = [
+      de,
+      de.replace(/^.*\./, ""),
+      String(entry.appName ?? "")
+    ].map(norm).filter(s => s.length >= 3 && !ignored.has(s))
+
+    for (let i = 0; i < winNorms.length; i++) {
+      const wn = winNorms[i]
+      for (let j = 0; j < appNorms.length; j++) {
+        const an = appNorms[j]
+        if (wn === an || wn.includes(an) || an.includes(wn))
+          return true
+      }
+    }
+    return false
+  }
+
+  function isAudioMediaNotification(notif, entry): bool {
+    const hints = notif?.hints ?? ({})
+    const cat = String(hints["category"] ?? "").toLowerCase()
+    if (/(^|[.,\s])(x-)?(media|playback|music|audio)(\b|$)/.test(cat))
+      return true
+
+    const app = (String(entry.appName ?? "") + " " + String(entry.desktopEntry ?? "")).toLowerCase()
+    if (/\b(spotify|mpv|vlc|playerctl|playerctld|rhythmbox|audacious|clementine|strawberry|amberol|elisa|celluloid|mpris|cmus|ncmpcpp|gapless)\b/.test(app))
+      return true
+
+    const sum = String(entry.summary ?? "").trim().toLowerCase()
+    const body = String(entry.body ?? "").trim().toLowerCase()
+    if (/^(now playing|playing|paused|resumed|stopped)\b/.test(sum) || /\bnow playing\b/.test(body))
+      return true
+
+    const curTitle = panel.liveTrackTitle.toLowerCase()
+    if (curTitle.length >= 3 && (sum === curTitle || sum.includes(curTitle) || body.includes(curTitle)))
+      return true
+
+    return false
+  }
+
+  function playNotifPing(notif, entry): void {
+    const hints = notif?.hints ?? ({})
+    const sup = hints["suppress-sound"]
+    if (sup === true || sup === 1 || String(sup).toLowerCase() === "true")
+      return
+    if (panel.isAudioMediaNotification(notif, entry))
+      return
+    if (panel.sinkMuted || panel.sinkVol <= 0.01)
+      return
+    const now = Date.now()
+    if (now - panel.lastNotifPingMs < 600)
+      return
+    panel.lastNotifPingMs = now
+
+    // Target an effective 0.35 linear amplitude (compensating PipeWire's cubic
+    // sink scaling: actual gain = sinkVol^3) using unclipped float32 PCM so it
+    // stays the same loudness regardless of system volume without changing it.
+    const targetAmp = 0.35
+    const sinkAmp = Math.max(0.002, Math.pow(panel.sinkVol, 3))
+    const gain = Math.min(40.0, targetAmp / sinkAmp)
+    Quickshell.execDetached([
+      "/bin/sh", "-c",
+      "ffmpeg -v error -i \"$1\" -af \"volume=$2\" -c:a pcm_f32le -f wav - | pw-play --volume 1.0 -",
+      "qs-notif-ping", panel.notifPingSound, gain.toFixed(3)
+    ])
+  }
+
   function enqueueNotification(notif): void {
     if (!notif)
     return
@@ -821,6 +922,13 @@ PanelWindow {
       desktopEntry: String(notif.desktopEntry ?? hints["desktop-entry"] ?? ""),
       senderPid: Number(hints["sender-pid"] ?? hints["pid"] ?? 0)
     }
+
+    // Never notify (toast, ping, or clutter history) when the sending app is currently focused
+    if (panel.isNotificationFromFocusedWindow(notif, entry)) {
+      notif.expire()
+      return
+    }
+
     const hist = [entry].concat(panel.notifHistory)
     if (hist.length > 80) hist.length = 80
     panel.notifHistory = hist
@@ -829,6 +937,7 @@ PanelWindow {
       notif.expire()
       return
     }
+    panel.playNotifPing(notif, entry)
     notif.closed.connect(() => panel.handleNotifClosed(notif))
     if (panel.mode === "closed" || panel.mode === "mediaToast" || panel.mode === "launchToast" || panel.mode === "osd") {
       panel.currentNotif = notif
