@@ -44,3 +44,4 @@ imv
 mpv
 hyprsunset
 tailscale
+sound-theme-freedesktop
