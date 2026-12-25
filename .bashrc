@@ -263,20 +263,20 @@ _qs_cmd_notify() {
                         title="Command failed — exit ${rc} (${elapsed}s)"
                     fi
                     if [[ -n "${QS_BUILTIN_TERM:-}" ]]; then
-                        notify-send -u "$urgency" -a "Terminal" \
+                        ( notify-send -u "$urgency" -a "Terminal" \
                             -h "string:desktop-entry:qs-terminal" \
                             -h "int:qs-builtin-term:1" \
-                            "$title" "$short_cmd" >/dev/null 2>&1 &
+                            "$title" "$short_cmd" >/dev/null 2>&1 & )
                     elif [[ -n "${KITTY_PID:-}" ]]; then
-                        notify-send -u "$urgency" -a "Kitty" \
+                        ( notify-send -u "$urgency" -a "Kitty" \
                             -h "string:desktop-entry:kitty" \
                             -h "int:sender-pid:${KITTY_PID}" \
-                            "$title" "$short_cmd" >/dev/null 2>&1 &
+                            "$title" "$short_cmd" >/dev/null 2>&1 & )
                     else
-                        notify-send -u "$urgency" -a "Terminal" \
+                        ( notify-send -u "$urgency" -a "Terminal" \
                             -h "string:desktop-entry:terminal" \
                             -h "int:sender-pid:$$" \
-                            "$title" "$short_cmd" >/dev/null 2>&1 &
+                            "$title" "$short_cmd" >/dev/null 2>&1 & )
                     fi
                     ;;
             esac
